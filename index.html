@@ -80,6 +80,9 @@
       <symbol id="i-chevron-right" viewBox="0 0 24 24">
         <path d="m9 18 6-6-6-6" />
       </symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24">
+        <path d="m6 9 6 6 6-6" />
+      </symbol>
       <symbol id="i-download" viewBox="0 0 24 24">
         <path d="M12 3v12" />
         <path d="m7 10 5 5 5-5" />
@@ -116,6 +119,24 @@
           </button>
         </div>
       </header>
+
+      <div class="profile-bar">
+        <button
+          type="button"
+          class="profile-current"
+          id="profileMenuBtn"
+          aria-haspopup="dialog"
+          aria-controls="profileDialog"
+        >
+          <span class="profile-avatar" id="profileAvatar" aria-hidden="true">M</span>
+          <span class="profile-current-text">
+            <span class="profile-current-label">Perfil activo</span>
+            <strong id="profileName">Mi plan</strong>
+          </span>
+          <svg class="icon profile-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+        </button>
+        <span class="profile-note">Cada perfil guarda su propio plan en este navegador</span>
+      </div>
 
       <main class="layout">
         <section class="planner-card" aria-labelledby="plannerTitle">
@@ -476,6 +497,49 @@
           <button type="submit" class="btn btn-primary" id="saveBtn">Guardar bloque</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog class="modal profile-modal" id="profileDialog" aria-labelledby="profileDialogTitle">
+      <div class="profile-modal-body">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">Persistencia por usuario</p>
+            <h2 id="profileDialogTitle">Perfiles</h2>
+          </div>
+          <button type="button" class="icon-btn" id="closeProfileDialog" aria-label="Cerrar perfiles">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+        <p class="profile-intro">
+          Elige un perfil o crea uno nuevo. Cada perfil guarda sus propios bloques, exámenes y
+          ajustes en este navegador.
+        </p>
+        <ul class="profile-list" id="profileList"></ul>
+        <form class="profile-create" id="newProfileForm" novalidate>
+          <label class="field">
+            <span class="field-label">Nuevo perfil</span>
+            <div class="profile-create-row">
+              <input
+                type="text"
+                id="newProfileName"
+                maxlength="24"
+                autocomplete="off"
+                placeholder="Ej. Ana, Universidad, Oposiciones…"
+                aria-label="Nombre del nuevo perfil"
+              />
+              <button type="submit" class="btn btn-primary" id="createProfileBtn">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                Crear
+              </button>
+            </div>
+          </label>
+          <p class="form-error" id="profileError" role="alert" hidden></p>
+        </form>
+        <p class="profile-note-dialog">
+          Los perfiles son locales: no sincronizan entre dispositivos ni protegen los datos con
+          contraseña.
+        </p>
+      </div>
     </dialog>
 
     <datalist id="subjectList">

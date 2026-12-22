@@ -11,7 +11,7 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Reserva automática de huecos libres:** elige materia (por ejemplo, Física), días y franja horaria. La app rellena con «Estudiar Física» los huecos libres de al menos 45 minutos, teniendo en cuenta todas las clases, exámenes y actividades (incluidos entrenamientos). Si un día tienes clase particular o entrenamiento, ese hueco no se reserva.
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
 - **Plan de estudio por examen:** calcula cuánto tiempo libre tienes antes del examen (franjas de 09:00 a 21:00) y reparte sesiones de 30–60 minutos en esos huecos, evitando clases, actividades, reservas automáticas y otros exámenes. Te dice cuántas horas objetivo hay, cuántas caben, cuándo estudiar y si falta tiempo; las sesiones sugeridas aparecen también en el calendario semanal y en la vista de dos meses.
-- **Persistencia básica en el navegador:** los bloques, exámenes y ajustes se guardan automáticamente en `localStorage` y siguen ahí al recargar o cerrar la página.
+- **Persistencia por usuario (perfiles locales):** cada perfil guarda su propio plan, exámenes y ajustes en `localStorage`. Puedes crear, cambiar y eliminar perfiles desde la cabecera; los datos de cada perfil quedan separados en este navegador y siguen ahí al recargar o cerrar la página.
 - **Instalable como app (PWA) en Android e iOS:** incluye `manifest.webmanifest`, iconos, service worker y una sección **«Descargar app»** en la propia web. En Android se instala desde Chrome; en iPhone/iPad desde Safari con «Compartir → Añadir a pantalla de inicio». Funciona sin conexión y se actualiza automáticamente. No requiere tiendas ni genera APK/IPA.
 - **Diseño mobile first**: en móvil la vista semanal usa un selector de días y una agenda vertical táctil (sin scroll horizontal), los botones y formularios están adaptados al tacto y la vista de dos meses usa indicadores compactos. En pantallas grandes se muestra la cuadrícula semanal completa. Incluye impresión del horario y opción de restablecer el plan de ejemplo.
 - **Sin dependencias ni build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages.
@@ -75,6 +75,13 @@ La web es una PWA instalable:
 
 No genera APK ni IPA: para publicar en Google Play o App Store habría que empaquetarla con Capacitor y contar con las cuentas de desarrollador y la firma correspondiente.
 
-## Notas sobre la persistencia
+## Perfiles y persistencia
 
-Los datos se guardan solo en el navegador donde uses la app (`localStorage`, clave `plan-estudio-v1`). No se envían a ningún servidor ni se comparten entre dispositivos. El botón «Restablecer plan de ejemplo» borra esos datos y vuelve al estado inicial.
+La app usa **perfiles locales** para que la persistencia sea por usuario dentro del mismo navegador:
+
+- `plan-estudio-profiles-v1`: lista de perfiles (id, nombre y fecha de creación).
+- `plan-estudio-active-profile-v1`: perfil activo.
+- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto.
+- **Migración automática:** si existía el plan antiguo en `plan-estudio-v1`, al actualizar se copia al perfil «Mi plan» y se elimina la clave antigua.
+- El botón «Restablecer plan de ejemplo» solo afecta al perfil activo. Eliminar un perfil borra sus datos de este navegador.
+- Los perfiles son locales: **no sincronizan entre dispositivos** y **no son un sistema de seguridad con contraseña**. Los datos no se envían a ningún servidor.

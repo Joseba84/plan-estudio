@@ -35,7 +35,10 @@ import {
   weekdayFromISO,
 } from './logic.js';
 
-const STORAGE_KEY = 'plan-estudio-v1';
+const LEGACY_STORAGE_KEY = 'plan-estudio-v1';
+const PROFILES_KEY = 'plan-estudio-profiles-v1';
+const ACTIVE_PROFILE_KEY = 'plan-estudio-active-profile-v1';
+const PROFILE_DATA_PREFIX = 'plan-estudio-data-v1:';
 const HOUR_PX = 60; // Keep in sync with --hour-height in styles.css
 
 const TYPE_ICONS = {
@@ -103,6 +106,16 @@ const installStatus = $('#installStatus');
 const iosSteps = $('#iosSteps');
 const androidSteps = $('#androidSteps');
 
+const profileMenuBtn = $('#profileMenuBtn');
+const profileAvatar = $('#profileAvatar');
+const profileName = $('#profileName');
+const profileDialog = $('#profileDialog');
+const closeProfileDialogBtn = $('#closeProfileDialog');
+const profileList = $('#profileList');
+const newProfileForm = $('#newProfileForm');
+const newProfileName = $('#newProfileName');
+const profileError = $('#profileError');
+
 const blockDialog = $('#blockDialog');
 const blockForm = $('#blockForm');
 const dialogEyebrow = $('#dialogEyebrow');
@@ -138,26 +151,161 @@ function isMobileLayout() {
   return window.matchMedia('(max-width: 720px)').matches;
 }
 
-function loadState() {
+let profiles = [];
+let activeProfileId = null;
+let state = normalizeState(clone(DEFAULT_STATE));
+
+function profileDataKey(profileId) {
+  return `${PROFILE_DATA_PREFIX}${profileId}`;
+}
+
+function generateProfileId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `profile-${crypto.randomUUID()}`;
+  }
+  return `profile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeProfileName(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 24);
+}
+
+function profileInitial(name) {
+  const chars = Array.from(normalizeProfileName(name));
+  return chars.length > 0 ? chars[0].toLocaleUpperCase('es') : '?';
+}
+
+function readProfilesFromStorage() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return normalizeState(clone(DEFAULT_STATE));
-    return normalizeState(JSON.parse(raw));
+    const raw = window.localStorage.getItem(PROFILES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const seen = new Set();
+    const cleaned = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const id = typeof item.id === 'string' ? item.id.trim() : '';
+      const name = normalizeProfileName(item.name);
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      cleaned.push({
+        id,
+        name,
+        createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+      });
+    }
+    return cleaned.length > 0 ? cleaned : null;
   } catch {
-    return normalizeState(clone(DEFAULT_STATE));
+    return null;
   }
 }
 
-let state = loadState();
-
-function persist() {
+function loadProfileState(profileId) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const raw = window.localStorage.getItem(profileDataKey(profileId));
+    if (raw) return normalizeState(JSON.parse(raw));
+  } catch {
+    return normalizeState(clone(DEFAULT_STATE));
+  }
+  return normalizeState(clone(DEFAULT_STATE));
+}
+
+function saveProfileState(profileId, profileState) {
+  try {
+    window.localStorage.setItem(
+      profileDataKey(profileId),
+      JSON.stringify(profileState),
+    );
     return true;
   } catch {
-    showToast('No se pudo guardar en este navegador');
     return false;
   }
+}
+
+function saveProfiles() {
+  try {
+    window.localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function saveActiveProfileId() {
+  try {
+    window.localStorage.setItem(ACTIVE_PROFILE_KEY, activeProfileId);
+  } catch {
+    // El perfil sigue activo en memoria aunque el navegador no permita guardar.
+  }
+}
+
+function initializeProfiles() {
+  const stored = readProfilesFromStorage();
+  if (stored) {
+    profiles = stored;
+  } else {
+    const id = generateProfileId();
+    const createdAt = new Date().toISOString();
+    profiles = [{ id, name: 'Mi plan', createdAt }];
+
+    let legacyState = null;
+    try {
+      const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) legacyState = normalizeState(JSON.parse(legacyRaw));
+    } catch {
+      legacyState = null;
+    }
+
+    const initialData = legacyState || normalizeState(clone(DEFAULT_STATE));
+    const savedData = saveProfileState(id, initialData);
+    const savedProfiles = saveProfiles();
+    activeProfileId = id;
+    saveActiveProfileId();
+    if (legacyState && savedData && savedProfiles) {
+      try {
+        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch {
+        // Si no se puede limpiar la clave antigua, se ignora: ya está migrada.
+      }
+    }
+  }
+
+  let storedActive = null;
+  try {
+    storedActive = window.localStorage.getItem(ACTIVE_PROFILE_KEY);
+  } catch {
+    storedActive = null;
+  }
+  if (profiles.some((profile) => profile.id === storedActive)) {
+    activeProfileId = storedActive;
+  } else if (!profiles.some((profile) => profile.id === activeProfileId)) {
+    activeProfileId = profiles[0].id;
+  }
+  saveActiveProfileId();
+  state = loadProfileState(activeProfileId);
+}
+
+function getActiveProfile() {
+  return profiles.find((profile) => profile.id === activeProfileId) || profiles[0];
+}
+
+function resetPlannerViewToToday() {
+  const today = new Date();
+  viewMode = 'week';
+  weekStart = startOfWeekDate(today);
+  twoMonthStart = startOfMonthDate(today);
+  mobileSelectedDay = weekdayFromISO(toLocalDateISO(today));
+  calendarScroll.scrollLeft = 0;
+}
+
+function persist() {
+  const saved = saveProfileState(activeProfileId, state);
+  if (!saved) showToast('No se pudo guardar en este navegador');
+  return saved;
 }
 
 function escapeHtml(value) {
@@ -1136,6 +1284,166 @@ function closeBlockDialog() {
   if (blockDialog.open) blockDialog.close();
 }
 
+/* ---------- Profile UI ---------- */
+
+function clearProfileError() {
+  profileError.hidden = true;
+  profileError.textContent = '';
+}
+
+function showProfileError(message) {
+  profileError.textContent = message;
+  profileError.hidden = false;
+}
+
+function renderProfileBar() {
+  const profile = getActiveProfile();
+  if (!profile) return;
+  profileAvatar.textContent = profileInitial(profile.name);
+  profileName.textContent = profile.name;
+  profileMenuBtn.setAttribute(
+    'aria-label',
+    `Perfil activo: ${profile.name}. Cambiar o gestionar perfiles`,
+  );
+}
+
+function renderProfileList() {
+  profileList.innerHTML = profiles
+    .map((profile) => {
+      const isActive = profile.id === activeProfileId;
+      const deleteDisabled = profiles.length <= 1;
+      const name = escapeHtml(profile.name);
+      const initial = escapeHtml(profileInitial(profile.name));
+      return `
+        <li class="profile-row${isActive ? ' is-active' : ''}">
+          <button
+            type="button"
+            class="profile-select-btn"
+            data-profile-select="${escapeHtml(profile.id)}"
+            ${isActive ? 'aria-current="true"' : ''}
+          >
+            <span class="profile-avatar" aria-hidden="true">${initial}</span>
+            <span class="profile-row-info">
+              <strong>${name}</strong>
+              <span>${isActive ? 'Perfil activo' : 'Cambiar a este perfil'}</span>
+            </span>
+            ${isActive ? '<span class="profile-active-badge">Activo</span>' : ''}
+          </button>
+          <button
+            type="button"
+            class="icon-btn profile-delete-btn"
+            data-profile-delete="${escapeHtml(profile.id)}"
+            aria-label="Eliminar perfil ${name}"
+            title="${deleteDisabled ? 'Debe haber al menos un perfil' : 'Eliminar perfil'}"
+            ${deleteDisabled ? 'disabled' : ''}
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+          </button>
+        </li>`;
+    })
+    .join('');
+}
+
+function renderProfileUi() {
+  renderProfileBar();
+  if (profileDialog.open) renderProfileList();
+}
+
+function openProfileDialog() {
+  clearProfileError();
+  newProfileName.value = '';
+  renderProfileList();
+  if (!profileDialog.open) profileDialog.showModal();
+}
+
+function switchProfile(profileId, { notify = true } = {}) {
+  const profile = profiles.find((item) => item.id === profileId);
+  if (!profile) return;
+
+  if (profile.id === activeProfileId) {
+    if (profileDialog.open) profileDialog.close();
+    return;
+  }
+
+  persist();
+  activeProfileId = profile.id;
+  saveActiveProfileId();
+  state = loadProfileState(activeProfileId);
+  resetPlannerViewToToday();
+  renderProfileUi();
+  renderAutoControls();
+  renderLive();
+  if (profileDialog.open) profileDialog.close();
+  if (notify) showToast(`Perfil: ${profile.name}`);
+}
+
+function createProfile(nameValue) {
+  const name = normalizeProfileName(nameValue);
+  if (!name) {
+    showProfileError('Escribe un nombre para el perfil.');
+    newProfileName.focus();
+    return;
+  }
+  const lowerName = name.toLocaleLowerCase('es');
+  if (profiles.some((profile) => profile.name.toLocaleLowerCase('es') === lowerName)) {
+    showProfileError('Ya existe un perfil con ese nombre.');
+    newProfileName.focus();
+    return;
+  }
+
+  persist();
+  const id = generateProfileId();
+  const profile = { id, name, createdAt: new Date().toISOString() };
+  profiles.push(profile);
+  saveProfileState(id, normalizeState(clone(DEFAULT_STATE)));
+  saveProfiles();
+
+  activeProfileId = id;
+  saveActiveProfileId();
+  state = loadProfileState(id);
+  resetPlannerViewToToday();
+  newProfileName.value = '';
+  clearProfileError();
+  renderProfileUi();
+  renderAutoControls();
+  renderLive();
+  if (profileDialog.open) profileDialog.close();
+  showToast(`Perfil «${name}» creado`);
+}
+
+function deleteProfile(profileId) {
+  if (profiles.length <= 1) return;
+  const profile = profiles.find((item) => item.id === profileId);
+  if (!profile) return;
+
+  const confirmed = window.confirm(
+    `¿Eliminar el perfil «${profile.name}»? Se borrarán sus datos guardados en este navegador.`,
+  );
+  if (!confirmed) return;
+
+  const wasActive = profile.id === activeProfileId;
+  profiles = profiles.filter((item) => item.id !== profile.id);
+  try {
+    window.localStorage.removeItem(profileDataKey(profile.id));
+  } catch {
+    // Si no se puede limpiar, el perfil ya no aparece en la lista.
+  }
+  saveProfiles();
+
+  if (wasActive) {
+    activeProfileId = profiles[0].id;
+    saveActiveProfileId();
+    state = loadProfileState(activeProfileId);
+    resetPlannerViewToToday();
+    renderProfileUi();
+    renderAutoControls();
+    renderLive();
+  } else {
+    renderProfileUi();
+  }
+  showToast('Perfil eliminado');
+}
+
 /* ---------- Event listeners ---------- */
 
 calendar.addEventListener('click', (event) => {
@@ -1361,16 +1669,13 @@ addExamBtn.addEventListener('click', () => {
 printBtn.addEventListener('click', () => window.print());
 
 resetBtn.addEventListener('click', () => {
+  const profile = getActiveProfile();
   const confirmed = window.confirm(
-    '¿Quieres restablecer el plan de ejemplo? Se borrarán tus bloques y ajustes guardados.',
+    `¿Quieres restablecer el plan de ejemplo del perfil «${profile?.name || ''}»? Se borrarán los bloques y ajustes guardados de este perfil.`,
   );
   if (!confirmed) return;
   state = normalizeState(clone(DEFAULT_STATE));
-  const today = new Date();
-  viewMode = 'week';
-  weekStart = startOfWeekDate(today);
-  twoMonthStart = startOfMonthDate(today);
-  mobileSelectedDay = weekdayFromISO(toLocalDateISO(today));
+  resetPlannerViewToToday();
   persist();
   renderAutoControls();
   renderLive();
@@ -1484,9 +1789,77 @@ blockDialog.addEventListener('click', (event) => {
   if (event.target === blockDialog) closeBlockDialog();
 });
 
+profileMenuBtn.addEventListener('click', openProfileDialog);
+
+closeProfileDialogBtn.addEventListener('click', () => profileDialog.close());
+
+profileDialog.addEventListener('click', (event) => {
+  if (event.target === profileDialog) profileDialog.close();
+});
+
+profileDialog.addEventListener('close', clearProfileError);
+
+profileList.addEventListener('click', (event) => {
+  const deleteButton = event.target.closest('[data-profile-delete]');
+  if (deleteButton) {
+    if (!deleteButton.disabled) deleteProfile(deleteButton.dataset.profileDelete);
+    return;
+  }
+  const selectButton = event.target.closest('[data-profile-select]');
+  if (selectButton) {
+    switchProfile(selectButton.dataset.profileSelect);
+  }
+});
+
+newProfileForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  clearProfileError();
+  createProfile(newProfileName.value);
+});
+
+newProfileName.addEventListener('input', () => {
+  if (!profileError.hidden) clearProfileError();
+});
+
 window.addEventListener('storage', (event) => {
-  if (event.key !== STORAGE_KEY && event.key !== null) return;
-  state = loadState();
+  if (event.key === null) {
+    initializeProfiles();
+    resetPlannerViewToToday();
+    renderProfileUi();
+    renderAutoControls();
+    renderLive();
+    return;
+  }
+  if (!event.key || event.key === LEGACY_STORAGE_KEY) return;
+
+  const activeDataKey = profileDataKey(activeProfileId);
+  if (
+    event.key !== PROFILES_KEY &&
+    event.key !== ACTIVE_PROFILE_KEY &&
+    event.key !== activeDataKey
+  ) {
+    return;
+  }
+
+  const storedProfiles = readProfilesFromStorage();
+  if (!storedProfiles) return;
+
+  profiles = storedProfiles;
+  let storedActive = null;
+  try {
+    storedActive = window.localStorage.getItem(ACTIVE_PROFILE_KEY);
+  } catch {
+    storedActive = null;
+  }
+  const nextActive = profiles.some((profile) => profile.id === storedActive)
+    ? storedActive
+    : profiles[0].id;
+  const profileChanged = nextActive !== activeProfileId;
+  activeProfileId = nextActive;
+  saveActiveProfileId();
+  state = loadProfileState(activeProfileId);
+  if (profileChanged) resetPlannerViewToToday();
+  renderProfileUi();
   renderAutoControls();
   renderLive();
 });
@@ -1634,6 +2007,8 @@ if ('serviceWorker' in navigator) {
 
 /* ---------- Init ---------- */
 
+initializeProfiles();
+renderProfileUi();
 renderAutoControls();
 renderLive();
 updateInstallUi();
