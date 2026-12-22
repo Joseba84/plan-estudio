@@ -562,15 +562,23 @@ test('omitir y restaurar con el teclado no dejan el foco en BODY', async ({ page
     await page.evaluate(() => document.querySelector('.calendar-scroll').contains(document.activeElement)),
   ).toBe(true);
 
-  // Automatic suggestions: «Restaurar» hides itself and focus stays in its card.
-  await page.locator('.block--auto').first().focus();
-  await page.keyboard.press('Enter');
-  await waitForBlockDialogFocus(page);
-  await page.locator('#deleteBlockBtn').focus();
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#blockDialog', { state: 'hidden' });
-  await page.locator('#restoreAutoBtn').focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#restoreAutoBtn')).toBeHidden();
-  await expect(page.locator('#autoEnd')).toBeFocused();
+  // Automatic suggestions: «Restaurar» hides itself and focus stays in its card,
+  // on «Hasta» or, with the reserve off (its fields disabled), on its switch.
+  for (const [reserveOn, target] of [[true, '#autoEnd'], [false, '#autoEnabled']]) {
+    await page.locator('.block--auto').first().focus();
+    await page.keyboard.press('Enter');
+    await waitForBlockDialogFocus(page);
+    await page.locator('#deleteBlockBtn').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    if (!reserveOn) {
+      await page.locator('#autoEnabled').uncheck();
+      await expect(page.locator('#autoEnd')).toBeDisabled();
+    }
+    await page.locator('#restoreAutoBtn').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#restoreAutoBtn')).toBeHidden();
+    await expect(page.locator(target)).toBeFocused();
+    await expect(page.locator(target)).toBeVisible();
+  }
 });

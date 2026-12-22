@@ -3186,8 +3186,9 @@ restoreAutoBtn.addEventListener('click', () => {
   state.skippedAutoDates = [];
   persist();
   renderLive();
-  // The button hides itself: keep focus in its card, on the previous control.
-  autoEnd.focus();
+  // The button hides itself: keep focus in its card, on the previous control,
+  // or on the reserve switch while the reserve (and so that field) is off.
+  (autoEnd.disabled ? autoEnabled : autoEnd).focus();
   showToast('Sugerencias restauradas');
 });
 
