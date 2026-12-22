@@ -439,7 +439,7 @@ test('campos, filtros y enlace de salto usan el anillo de foco opaco del proyect
   }
 });
 
-test('campos de hora: sus tres paradas de Tab mantienen el anillo del proyecto', async ({ page }) => {
+test('campos de hora: todas sus paradas de Tab mantienen el anillo del proyecto', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await freshPage(page);
   const focusState = () =>
@@ -450,11 +450,17 @@ test('campos de hora: sus tres paradas de Tab mantienen el anillo del proyecto',
     });
   const expectRingOnTimeStops = async (id, nextId) => {
     await page.locator(`#${id}`).focus();
-    // Hours, minutes and the clock button inside the input.
-    for (let stop = 1; stop <= 3; stop += 1) {
-      expect(await focusState(), `#${id}, parada ${stop}`).toEqual({ id, ring: '3px solid rgb(47, 91, 79)' });
+    // Hours, minutes, AM/PM in 12-hour locales (e.g. Linux en-US) and the clock button:
+    // the number of stops depends on the platform, so walk them until focus leaves.
+    let stops = 0;
+    let state = await focusState();
+    while (state.id === id && stops < 6) {
+      stops += 1;
+      expect(state, `#${id}, parada ${stops}`).toEqual({ id, ring: '3px solid rgb(47, 91, 79)' });
       await page.keyboard.press('Tab');
+      state = await focusState();
     }
+    expect(stops, `#${id}: paradas de Tab`).toBeGreaterThanOrEqual(1);
     await expect(page.locator(`#${nextId}`)).toBeFocused();
   };
 

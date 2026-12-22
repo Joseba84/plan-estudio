@@ -1317,14 +1317,18 @@ svg.svg-sprite {
   border-color: var(--danger);
 }
 
+/* Time inputs follow the browser's locale: 12-hour ones (with AM/PM) are wider, so
+   «Hasta» drops to its own line when both no longer fit. */
 .time-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
 }
 
 .time-row .field {
   flex: 1;
+  min-width: auto;
 }
 
 .time-arrow {
@@ -3026,6 +3030,7 @@ svg.svg-sprite {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 2px;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -3577,14 +3582,16 @@ body.is-dragging-block * {
     gap: 10px;
   }
 
+  /* «Hoy» drops to its own line if a whole «Septiembre 2026» does not fit beside the arrows. */
   .period-nav {
     flex: 1 1 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
   }
 
   .period-label {
     flex: 1;
-    min-width: 0;
+    min-width: auto;
     font-size: 12px;
   }
 
@@ -3791,7 +3798,9 @@ body.is-dragging-block * {
   .btn,
   .type-option-body,
   .template-btn,
+  .action-sheet-btn,
   .action-sheet-day,
+  .profile-select-btn,
   .subject-field input {
     min-height: 44px;
   }
