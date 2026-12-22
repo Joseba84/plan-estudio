@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { decodeSharePayload } from '../../sharing.js';
+import { contrastRatio } from '../../logic.js';
 import {
   expectCardStatus,
   freshPage,
@@ -275,15 +276,36 @@ test('buscador, filtros, estilos de materia y tema oscuro', async ({ page }) => 
   const styledState = await readActiveState(page);
   expect(styledState.subjectStyles.Deporte).toEqual({ color: '#ff5500', tag: 'Sport' });
   await expect(page.locator('.block--actividad').first()).toContainText('Sport · Deporte');
-  const customColor = await page
+  const customStyle = await page
     .locator('.block--actividad')
     .first()
-    .evaluate((el) => getComputedStyle(el).getPropertyValue('--block-color').trim());
-  expect(customColor).toBe('#ff5500');
+    .evaluate((el) => {
+      const styles = getComputedStyle(el);
+      return {
+        base: styles.getPropertyValue('--subject-color').trim(),
+        ink: styles.getPropertyValue('--block-color').trim(),
+        bg: styles.getPropertyValue('--block-bg').trim(),
+      };
+    });
+  expect(customStyle.base).toBe('#ff5500');
+  expect(customStyle.ink).not.toBe('#ff5500');
+  expect(contrastRatio(customStyle.ink, customStyle.bg)).toBeGreaterThanOrEqual(4.5);
 
   // Tema oscuro persistente (paleta negro/azul)
   await page.locator('#themeToggleBtn').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const customStyleDark = await page
+    .locator('.block--actividad')
+    .first()
+    .evaluate((el) => {
+      const styles = getComputedStyle(el);
+      return {
+        ink: styles.getPropertyValue('--block-color').trim(),
+        bg: styles.getPropertyValue('--block-bg').trim(),
+      };
+    });
+  expect(customStyleDark.ink).not.toBe(customStyle.ink);
+  expect(contrastRatio(customStyleDark.ink, customStyleDark.bg)).toBeGreaterThanOrEqual(4.5);
   const darkVars = await page.evaluate(() => {
     const styles = getComputedStyle(document.documentElement);
     return {
@@ -297,7 +319,7 @@ test('buscador, filtros, estilos de materia y tema oscuro', async ({ page }) => 
     bg: '#05070c',
     primary: '#5b9dff',
     surface: '#0d111a',
-    estudio: '#6aa9ff',
+    estudio: '#7fe0a7',
   });
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -881,7 +903,7 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   });
   expect(sw.active).toBe(true);
   expect(sw.controller).toBe(true);
-  expect(sw.caches).toContain('plan-estudio-v12');
+  expect(sw.caches).toContain('plan-estudio-v13');
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });

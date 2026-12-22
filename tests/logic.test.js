@@ -9,6 +9,7 @@ import {
   blocksOverlap,
   buildStudyPlans,
   clone,
+  contrastRatio,
   countdownLabel,
   dateOfWeekday,
   daysUntil,
@@ -34,6 +35,7 @@ import {
   planSessionKey,
   pruneSkippedPlanSessions,
   startOfWeekDate,
+  subjectColorTokens,
   toLocalDateISO,
   validateBlock,
   weekdayFromISO,
@@ -1287,4 +1289,34 @@ test('share links are refused when they could not be opened again', async () => 
   // A regular plan still produces a link that opens.
   const payload = await encodeSharePayload('Normal', clone(DEFAULT_STATE));
   assert.equal((await decodeSharePayload(payload)).profileName, 'Normal');
+});
+
+test('subject colour tokens derive readable ink and surfaces for both themes', () => {
+  const palette = ['#ff0000', '#0057ff', '#ffaa00', '#00c853', '#8e44ad', '#ff5500', '#f4f0e8'];
+  for (const color of palette) {
+    const tokens = subjectColorTokens(color);
+    assert.equal(tokens.color, color.toLowerCase());
+    assert.ok(contrastRatio(tokens.light.ink, tokens.light.bg) >= 4.5, `${color} light ink`);
+    assert.ok(contrastRatio(tokens.dark.ink, tokens.dark.bg) >= 4.5, `${color} dark ink`);
+    assert.notEqual(tokens.light.ink, tokens.light.bg);
+    assert.notEqual(tokens.dark.ink, tokens.dark.bg);
+  }
+  // A dark subject surface is tinted, not the same pale surface as in light mode.
+  const red = subjectColorTokens('#ff0000');
+  assert.notEqual(red.light.bg, red.dark.bg);
+  assert.notEqual(red.light.ink, red.dark.ink);
+
+  // Bright input colours stay readable on dark and are darkened on light.
+  assert.equal(subjectColorTokens('#ffffff').light.ink, '#707070');
+  assert.equal(subjectColorTokens('#000000').dark.ink, '#808080');
+
+  assert.equal(subjectColorTokens('not-a-colour'), null);
+  assert.equal(subjectColorTokens(''), null);
+});
+
+test('contrastRatio follows WCAG contrast for known pairs', () => {
+  assert.ok(Math.abs(contrastRatio('#000000', '#ffffff') - 21) < 0.01);
+  assert.ok(Math.abs(contrastRatio('#ffffff', '#000000') - 21) < 0.01);
+  assert.ok(Math.abs(contrastRatio('#2f5b4f', '#fffdf9') - 7.57) < 0.05);
+  assert.equal(contrastRatio('#777777', '#777777'), 1);
 });

@@ -140,7 +140,7 @@
           >
             <svg class="icon" aria-hidden="true"><use id="themeIconUse" href="#i-moon"></use></svg>
           </button>
-          <button type="button" class="btn btn-ghost" id="printBtn">
+          <button type="button" class="btn btn-ghost" id="printBtn" aria-label="Imprimir horario">
             <svg class="icon" aria-hidden="true"><use href="#i-print"></use></svg>
             <span class="btn-label">Imprimir</span>
           </button>
@@ -202,6 +202,20 @@
             </ul>
           </div>
 
+          <div class="empty-onboarding" id="emptyOnboarding" hidden>
+            <div>
+              <p class="eyebrow">Empieza tu plan</p>
+              <h3>Tu plan está vacío</h3>
+              <p>Elige una plantilla para empezar o crea tu primer bloque desde cero.</p>
+            </div>
+            <div class="empty-onboarding-actions">
+              <button type="button" class="template-btn" data-template="universidad">Universidad</button>
+              <button type="button" class="template-btn" data-template="oposiciones">Oposiciones</button>
+              <button type="button" class="template-btn" data-template="entrenamiento">Entrenamiento</button>
+              <button type="button" class="btn btn-primary" id="emptyAddBtn">Añadir bloque</button>
+            </div>
+          </div>
+
           <div class="planner-toolbar">
             <div class="view-toggle" role="tablist" aria-label="Vista del calendario">
               <button
@@ -239,55 +253,49 @@
             </div>
           </div>
 
-          <div class="filter-bar" role="search" aria-label="Buscar y filtrar bloques">
-            <label class="filter-search">
-              <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-              <input
-                type="search"
-                id="searchInput"
-                placeholder="Buscar por título, materia, lugar…"
-                autocomplete="off"
-                aria-label="Buscar bloques"
-              />
-            </label>
-            <select id="filterType" class="filter-select" aria-label="Filtrar por tipo">
-              <option value="">Todos los tipos</option>
-              <option value="clase">Clase</option>
-              <option value="examen">Examen</option>
-              <option value="actividad">Actividad</option>
-              <option value="estudio">Estudio</option>
-              <option value="plan">Plan de examen</option>
-              <option value="auto">Reserva automática</option>
-            </select>
-            <select id="filterSubject" class="filter-select" aria-label="Filtrar por materia">
-              <option value="">Todas las materias</option>
-            </select>
-            <button
-              type="button"
-              class="filter-subjects-btn"
-              id="subjectsBtn"
-              title="Colores y etiquetas por materia"
-            >
-              <svg class="icon" aria-hidden="true"><use href="#i-flag"></use></svg>
-              Materias
-            </button>
+          <div class="filters-wrap">
+            <details class="filters-details" id="filtersDetails" open>
+              <summary class="filters-summary">
+                <span>Filtros</span>
+                <span class="filter-count" id="filterCount" hidden></span>
+              </summary>
+              <div class="filter-bar" role="search" aria-label="Buscar y filtrar bloques">
+                <label class="filter-search">
+                  <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                  <input
+                    type="search"
+                    id="searchInput"
+                    placeholder="Buscar por título, materia, lugar…"
+                    autocomplete="off"
+                    aria-label="Buscar bloques"
+                  />
+                </label>
+                <select id="filterType" class="filter-select" aria-label="Filtrar por tipo">
+                  <option value="">Todos los tipos</option>
+                  <option value="clase">Clase</option>
+                  <option value="examen">Examen</option>
+                  <option value="actividad">Actividad</option>
+                  <option value="estudio">Estudio</option>
+                  <option value="plan">Plan de examen</option>
+                  <option value="auto">Reserva automática</option>
+                </select>
+                <select id="filterSubject" class="filter-select" aria-label="Filtrar por materia">
+                  <option value="">Todas las materias</option>
+                </select>
+                <button
+                  type="button"
+                  class="filter-subjects-btn"
+                  id="subjectsBtn"
+                  title="Colores y etiquetas por materia"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#i-flag"></use></svg>
+                  Materias
+                </button>
+              </div>
+            </details>
             <button type="button" class="filter-clear" id="clearFiltersBtn" hidden>
               Limpiar
             </button>
-          </div>
-
-          <div class="empty-onboarding" id="emptyOnboarding" hidden>
-            <div>
-              <p class="eyebrow">Empieza tu plan</p>
-              <h3>Tu plan está vacío</h3>
-              <p>Elige una plantilla para empezar o crea tu primer bloque desde cero.</p>
-            </div>
-            <div class="empty-onboarding-actions">
-              <button type="button" class="template-btn" data-template="universidad">Universidad</button>
-              <button type="button" class="template-btn" data-template="oposiciones">Oposiciones</button>
-              <button type="button" class="template-btn" data-template="entrenamiento">Entrenamiento</button>
-              <button type="button" class="btn btn-primary" id="emptyAddBtn">Añadir bloque</button>
-            </div>
           </div>
 
           <p class="mobile-scroll-hint" id="mobileScrollHint" aria-hidden="true" hidden>
@@ -306,6 +314,11 @@
               punteados son sugerencias automáticas: haz clic en ellos para fijarlos.
             </span>
           </p>
+
+          <details class="types-help" id="typesHelp">
+            <summary class="types-help-summary">Tipos y ayuda</summary>
+            <div class="types-help-body" id="typesHelpBody"></div>
+          </details>
         </section>
 
         <aside class="sidebar" aria-label="Ajustes, exámenes y plan de estudio">
@@ -843,7 +856,7 @@
           <li><strong>Crear bloques:</strong> elige clase, examen, actividad o estudio. Puedes marcar varios días a la vez; el bloque se crea en todos. En «Se repite» elige «Todas las semanas» o «Solo esta semana» (la semana que estás viendo).</li>
           <li><strong>Eventos multidía:</strong> al editar un bloque de un evento en varios días aparece la opción de aplicar cambios o eliminar todos los días del evento.</li>
           <li><strong>Exámenes:</strong> indica la fecha y la app calcula cuándo y cuánto estudiar, con repaso final y límite diario configurable. Desde la ficha del examen puedes generar o regenerar su plan.</li>
-          <li><strong>Móvil:</strong> toca un día en la tira semanal; mantén pulsado un bloque para duplicarlo, moverlo de día o eliminarlo.</li>
+          <li><strong>Móvil:</strong> toca un día en la tira semanal; mantén pulsado un bloque para duplicarlo, moverlo de día o eliminarlo. Abre «Filtros» para buscar o filtrar y «Tipos y ayuda» para la leyenda y los atajos.</li>
           <li><strong>Escritorio:</strong> arrastra un bloque para moverlo de día u hora; usa el borde inferior para cambiar su duración.</li>
           <li><strong>Perfiles y compartir:</strong> cada perfil guarda su plan por separado; puedes compartir un enlace o exportar/importar una copia JSON desde Perfiles.</li>
         </ul>

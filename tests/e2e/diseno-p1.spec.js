@@ -1,0 +1,746 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { contrastRatio } from '../../logic.js';
+import { freshPage } from './helpers.js';
+
+const AXE_VIEWPORTS = [
+  { width: 360, height: 740 },
+  { width: 390, height: 844 },
+  { width: 768, height: 1024 },
+  { width: 1280, height: 800 },
+];
+
+function hueDistance(a, b) {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+function hexHue(hex) {
+  const value = hex.replace('#', '');
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (delta === 0) return 0;
+  let hue;
+  if (max === r) hue = ((g - b) / delta) % 6;
+  else if (max === g) hue = (b - r) / delta + 2;
+  else hue = (r - g) / delta + 4;
+  hue *= 60;
+  return hue < 0 ? hue + 360 : hue;
+}
+
+async function axeViolations(page) {
+  const results = await new AxeBuilder({ page }).analyze();
+  return results.violations.map((violation) => ({
+    id: violation.id,
+    impact: violation.impact,
+    targets: violation.nodes.slice(0, 5).map((node) => node.target.join(' ')),
+  }));
+}
+
+async function createEmptyProfile(page) {
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  await page.locator('#newProfileName').fill('Vacío');
+  await page.locator('#createProfileBtn').click();
+  await page.waitForSelector('#profileDialog', { state: 'hidden' });
+}
+
+// Seeds five styled subjects plus a dated exam so both themes and the
+// two-month view render every semantic colour family.
+async function seedFiveSubjectStyles(page) {
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    const subjects = [
+      ['Cálculo', '#ff0000', 'Ex'],
+      ['Historia', '#0057ff', 'Hi'],
+      ['Química', '#ffaa00', 'Qu'],
+      ['Biología', '#00c853', 'Bi'],
+      ['Filosofía', '#8e44ad', 'Fi'],
+    ];
+    data.subjectStyles = data.subjectStyles || {};
+    subjects.forEach(([subject, color, tag], index) => {
+      data.subjectStyles[subject] = { color, tag };
+      data.blocks.push({
+        id: `p1-subject-${index}`,
+        title: `Bloque de ${subject}`,
+        type: ['clase', 'estudio', 'actividad', 'clase', 'estudio'][index],
+        subject,
+        day: (index % 5) + 1,
+        start: `${String(10 + index).padStart(2, '0')}:00`,
+        end: `${String(11 + index).padStart(2, '0')}:00`,
+        location: 'Aula',
+        notes: '',
+        date: '',
+        studyHours: null,
+        seriesId: '',
+        reminderMinutes: null,
+        studyWindowStart: '',
+        studyWindowEnd: '',
+        maxDailyMinutes: null,
+      });
+    });
+    data.blocks.push({
+      id: 'p1-exam-filosofia',
+      title: 'Examen de Filosofía',
+      type: 'examen',
+      subject: 'Filosofía',
+      day: 4,
+      start: '09:00',
+      end: '10:00',
+      location: 'Aula',
+      notes: '',
+      date: '2026-12-31',
+      studyHours: 2,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '09:00',
+      studyWindowEnd: '20:00',
+      maxDailyMinutes: 120,
+    });
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+}
+
+test('P1-1 móvil: primer bloque u onboarding completos y 320 con tira y día visibles', async ({ page }) => {
+  for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    const label = `${viewport.width}×${viewport.height}`;
+
+    const layout = await page.evaluate(() => {
+      const box = (selector) => {
+        const el = document.querySelector(selector);
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+      };
+      return {
+        title: box('#plannerTitle'),
+        toolbar: box('.planner-toolbar'),
+        strip: box('.mobile-day-strip'),
+        panel: box('.mobile-day-panel'),
+        stats: box('#weekStats'),
+        filters: box('.filters-wrap'),
+        types: box('.types-help'),
+        block: box('.mobile-block'),
+        filtersOpen: document.querySelector('#filtersDetails').open,
+        typesOpen: document.querySelector('#typesHelp').open,
+        statsLine: document.querySelector('.stats-line')?.textContent.trim() || '',
+        statChipDisplay: getComputedStyle(document.querySelector('.stat-chip')).display,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+
+    expect(layout.overflow, `${label}: scroll horizontal`).toBeLessThanOrEqual(0);
+    expect(layout.filtersOpen, `${label}: filtros plegados`).toBe(false);
+    expect(layout.typesOpen, `${label}: tipos plegados`).toBe(false);
+    expect(layout.block, `${label}: primer bloque`).not.toBeNull();
+    expect(layout.block.top, `${label}: primer bloque arriba`).toBeGreaterThanOrEqual(0);
+    expect(layout.block.top, `${label}: primer bloque en el pliegue`).toBeLessThanOrEqual(520);
+    expect(layout.block.bottom, `${label}: primer bloque completo`).toBeLessThanOrEqual(viewport.height);
+    expect(layout.title.bottom).toBeLessThan(layout.toolbar.top);
+    expect(layout.toolbar.bottom).toBeLessThanOrEqual(layout.strip.top);
+    expect(layout.panel.bottom).toBeLessThanOrEqual(layout.stats.top);
+    expect(layout.stats.bottom).toBeLessThanOrEqual(layout.filters.top);
+    expect(layout.filters.bottom).toBeLessThanOrEqual(layout.types.top);
+    expect(layout.statsLine).toMatch(/\d+ bloques? · /);
+    expect(layout.statChipDisplay).toBe('none');
+    await expect(page.locator('.filters-summary')).toBeVisible();
+    await expect(page.locator('.types-help-summary')).toBeVisible();
+    await expect(page.locator('.mobile-day-strip')).toBeVisible();
+  }
+
+  // 320×568: the day strip and the selected day title fit in the first viewport.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await freshPage(page);
+  const small = await page.evaluate(() => {
+    const strip = document.querySelector('.mobile-day-strip').getBoundingClientRect();
+    const title = document.querySelector('.mobile-day-title').getBoundingClientRect();
+    return {
+      stripTop: strip.top,
+      stripBottom: strip.bottom,
+      titleTop: title.top,
+      titleBottom: title.bottom,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(small.overflow).toBeLessThanOrEqual(0);
+  expect(small.stripTop).toBeLessThan(small.titleTop);
+  expect(small.stripBottom).toBeLessThanOrEqual(568);
+  expect(small.titleBottom).toBeLessThanOrEqual(568);
+
+  // Empty profile: onboarding and its primary action in the first viewport, no zero counters or grid.
+  for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    await createEmptyProfile(page);
+    const empty = await page.evaluate(() => {
+      const box = (selector) => {
+        const el = document.querySelector(selector);
+        const rect = el.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom };
+      };
+      const display = (selector) => getComputedStyle(document.querySelector(selector)).display;
+      return {
+        onboarding: box('#emptyOnboarding'),
+        add: box('#emptyAddBtn'),
+        template: box('.template-btn'),
+        stats: display('#weekStats'),
+        legend: display('.legend'),
+        calendar: display('.calendar-scroll'),
+        toolbar: display('.planner-toolbar'),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const label = `vacío ${viewport.width}×${viewport.height}`;
+    expect(empty.overflow, label).toBeLessThanOrEqual(0);
+    expect(empty.onboarding.top, label).toBeGreaterThanOrEqual(0);
+    expect(empty.onboarding.bottom, label).toBeLessThanOrEqual(viewport.height);
+    expect(empty.add.bottom, label).toBeLessThanOrEqual(viewport.height);
+    expect(empty.template.bottom, label).toBeLessThanOrEqual(viewport.height);
+    expect(empty.stats, label).toBe('none');
+    expect(empty.legend, label).toBe('none');
+    expect(empty.calendar, label).toBe('none');
+    expect(empty.toolbar, label).toBe('none');
+    await expect(page.locator('#emptyOnboarding')).toBeVisible();
+    await expect(page.locator('#emptyAddBtn')).toBeVisible();
+  }
+
+  // Empty desktop also starts with the onboarding, without zero chips or an empty grid.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+  await createEmptyProfile(page);
+  await expect(page.locator('#emptyOnboarding')).toBeVisible();
+  await expect(page.locator('#emptyAddBtn')).toBeVisible();
+  const desktopEmpty = await page.evaluate(() => ({
+    stats: getComputedStyle(document.querySelector('#weekStats')).display,
+    legend: getComputedStyle(document.querySelector('.legend')).display,
+    calendar: getComputedStyle(document.querySelector('.calendar-scroll')).display,
+  }));
+  expect(desktopEmpty).toEqual({ stats: 'none', legend: 'none', calendar: 'none' });
+});
+
+test('P1-1 filtros y «Tipos y ayuda» plegables con teclado, contador y foco visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+
+  const filters = page.locator('#filtersDetails');
+  const types = page.locator('#typesHelp');
+  await expect(filters).not.toHaveAttribute('open', '');
+  await expect(types).not.toHaveAttribute('open', '');
+
+  // Filters: Enter opens, Tab lands on the first field, typing updates count + clear.
+  await page.locator('.filters-summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(filters).toHaveAttribute('open', '');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await page.keyboard.type('Historia');
+  await expect(page.locator('#filterCount')).toBeVisible();
+  await expect(page.locator('#filterCount')).toHaveText('1 activo');
+  await expect(page.locator('#clearFiltersBtn')).toBeVisible();
+
+  // Clear is reachable while the disclosure is open, resets and returns focus to the summary.
+  await page.locator('#clearFiltersBtn').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#searchInput')).toHaveValue('');
+  await expect(page.locator('#filterCount')).toBeHidden();
+  await expect(page.locator('#clearFiltersBtn')).toBeHidden();
+  await expect(page.locator('.filters-summary')).toBeFocused();
+  await page.locator('.filters-summary').focus();
+  await page.keyboard.press('Space');
+  await expect(filters).not.toHaveAttribute('open', '');
+
+  // «Tipos y ayuda»: Enter opens legend + help, Space closes; no horizontal overflow while open.
+  await page.locator('.types-help-summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(types).toHaveAttribute('open', '');
+  await expect(page.locator('.types-help .legend')).toBeVisible();
+  await expect(page.locator('.types-help .planner-hint')).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.keyboard.press('Space');
+  await expect(types).not.toHaveAttribute('open', '');
+
+  // The active filter shows its counter and keeps «Limpiar» available while collapsed.
+  await page.locator('.filters-summary').click();
+  await page.locator('#filterType').selectOption('examen');
+  await expect(page.locator('#filterCount')).toHaveText('1 activo');
+  await page.locator('.filters-summary').click();
+  await expect(filters).not.toHaveAttribute('open', '');
+  await expect(page.locator('#clearFiltersBtn')).toBeVisible();
+  await page.locator('#clearFiltersBtn').click();
+  await expect(page.locator('#filterCount')).toBeHidden();
+  await expect(page.locator('.filters-summary')).toBeFocused();
+
+  // Resizing to desktop restores the header legend, visible filter bar and visible hint.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('.planner-head .legend')).toBeVisible();
+  await expect(page.locator('.planner-card > .planner-hint')).toBeVisible();
+  await expect(page.locator('#filtersDetails')).toHaveAttribute('open', '');
+  await expect(page.locator('#searchInput')).toBeVisible();
+  await expect(page.locator('.types-help')).toBeHidden();
+  // And back to mobile folds them again.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#filtersDetails')).not.toHaveAttribute('open', '');
+  await expect(page.locator('.types-help .legend')).toBeAttached();
+  await expect(page.locator('.planner-head .legend')).toHaveCount(0);
+});
+
+test('P1-2 tokens semánticos: tipos distintos, contraste AA y materia sin pisar plan o auto', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+
+  const readTokens = () =>
+    page.evaluate(() => {
+      const styles = getComputedStyle(document.documentElement);
+      const read = (name) => styles.getPropertyValue(name).trim();
+      return {
+        primary: read('--primary'),
+        types: Object.fromEntries(
+          ['clase', 'examen', 'actividad', 'estudio', 'plan', 'auto'].map((name) => [
+            name,
+            {
+              ink: read(`--type-${name}`),
+              bg: read(`--type-${name}-bg`),
+              border: read(`--type-${name}-border`),
+            },
+          ]),
+        ),
+        bodyBgImage: getComputedStyle(document.body).backgroundImage,
+        brandBgImage: getComputedStyle(document.querySelector('.brand-mark')).backgroundImage,
+        downloadBgImage: getComputedStyle(document.querySelector('.download-card')).backgroundImage,
+      };
+    });
+
+  for (const theme of ['light', 'dark']) {
+    if (theme === 'dark') {
+      await page.locator('#themeToggleBtn').click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    }
+    const tokens = await readTokens();
+    const label = `tema ${theme}`;
+    expect(tokens.bodyBgImage, label).toBe('none');
+    expect(tokens.brandBgImage, label).toBe('none');
+    expect(tokens.downloadBgImage, label).toBe('none');
+    for (const [name, color] of Object.entries(tokens.types)) {
+      expect(
+        contrastRatio(color.ink, color.bg),
+        `${label}: ${name} ink/bg`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    if (theme === 'dark') {
+      expect(tokens.primary).toBe('#5b9dff');
+      const clase = hexHue(tokens.types.clase.ink);
+      const estudio = hexHue(tokens.types.estudio.ink);
+      const plan = hexHue(tokens.types.plan.ink);
+      expect(hueDistance(clase, estudio), 'tono clase/estudio').toBeGreaterThanOrEqual(25);
+      expect(hueDistance(estudio, plan), 'tono estudio/plan').toBeGreaterThanOrEqual(25);
+      expect(hueDistance(plan, clase), 'tono plan/clase').toBeGreaterThanOrEqual(25);
+      // Different families, not three near-identical blues.
+      expect(new Set([tokens.types.clase.ink, tokens.types.estudio.ink, tokens.types.plan.ink]).size).toBe(3);
+    }
+  }
+
+  // A styled subject tints manual blocks with theme-aware tokens, never plan or auto.
+  await page.locator('#themeToggleBtn').click(); // back to light
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    data.subjectStyles.Física = { color: '#ff5500', tag: 'Fi' };
+    data.subjectStyles.Filosofía = { color: '#8e44ad', tag: 'Fl' };
+    data.blocks.push({
+      id: 'p1-manual-fisica',
+      title: 'Repaso de Física',
+      type: 'estudio',
+      subject: 'Física',
+      day: 3,
+      start: '10:00',
+      end: '11:00',
+      location: 'Biblioteca',
+      notes: '',
+      date: '',
+      studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
+    });
+    data.blocks.push({
+      id: 'p1-exam-plan',
+      title: 'Examen de Filosofía',
+      type: 'examen',
+      subject: 'Filosofía',
+      day: 5,
+      start: '09:00',
+      end: '10:00',
+      location: '',
+      notes: '',
+      date: '2026-12-25',
+      studyHours: 2,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '09:00',
+      studyWindowEnd: '15:00',
+      maxDailyMinutes: 120,
+    });
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+
+  const readBlock = (selector) =>
+    page.locator(selector).first().evaluate((el) => {
+      const styles = getComputedStyle(el);
+      return {
+        hasSubjectAttr: el.hasAttribute('data-subject'),
+        ink: styles.getPropertyValue('--block-color').trim(),
+        bg: styles.getPropertyValue('--block-bg').trim(),
+        subjectColor: styles.getPropertyValue('--subject-color').trim(),
+      };
+    });
+
+  const tokensLight = await readTokens();
+  const auto = await readBlock('.block--auto');
+  expect(auto.hasSubjectAttr).toBe(false);
+  expect(auto.ink).toBe(tokensLight.types.auto.ink);
+  expect(auto.bg).toBe(tokensLight.types.auto.bg);
+
+  const plan = await readBlock('.block--plan');
+  expect(plan.hasSubjectAttr).toBe(false);
+  expect(plan.ink).toBe(tokensLight.types.plan.ink);
+  expect(plan.bg).toBe(tokensLight.types.plan.bg);
+
+  const manualLight = await readBlock('.block--estudio[data-subject="true"]');
+  expect(manualLight.hasSubjectAttr).toBe(true);
+  expect(manualLight.subjectColor).toBe('#ff5500');
+  expect(manualLight.ink).not.toBe('#ff5500');
+  expect(contrastRatio(manualLight.ink, manualLight.bg)).toBeGreaterThanOrEqual(4.5);
+
+  await page.locator('#themeToggleBtn').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const tokensDark = await readTokens();
+  const autoDark = await readBlock('.block--auto');
+  expect(autoDark.ink).toBe(tokensDark.types.auto.ink);
+  expect(autoDark.bg).toBe(tokensDark.types.auto.bg);
+  const planDark = await readBlock('.block--plan');
+  expect(planDark.ink).toBe(tokensDark.types.plan.ink);
+  const manualDark = await readBlock('.block--estudio[data-subject="true"]');
+  expect(manualDark.ink).not.toBe(manualLight.ink);
+  expect(contrastRatio(manualDark.ink, manualDark.bg)).toBeGreaterThanOrEqual(4.5);
+});
+
+test('P1-2 axe: 0 violaciones con 5 estilos de materia en claro y oscuro', async ({ page }) => {
+  await freshPage(page);
+  await seedFiveSubjectStyles(page);
+
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+
+    for (const viewport of AXE_VIEWPORTS) {
+      await page.setViewportSize(viewport);
+      const label = `${colorScheme} ${viewport.width}px`;
+      if (viewport.width <= 920) await expect(page.locator('.mobile-week')).toBeVisible();
+      else await expect(page.locator('.calendar-head')).toBeVisible();
+      expect(await axeViolations(page), `${label} semana`).toEqual([]);
+
+      await page.locator('#viewMonthsBtn').click();
+      await expect(page.locator('.months-view')).toBeVisible();
+      expect(await axeViolations(page), `${label} 2 meses`).toEqual([]);
+      await page.locator('#viewWeekBtn').click();
+    }
+
+    // A styled block's dialog also keeps AA contrast in both themes.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.mobile-week')).toBeVisible();
+    const styled = page.locator('.mobile-block[data-subject="true"]').first();
+    if (await styled.count()) {
+      await styled.click();
+      await page.waitForSelector('#blockDialog[open]');
+      expect(await axeViolations(page), `${colorScheme} diálogo de materia`).toEqual([]);
+      await page.locator('#cancelBtn').click();
+      await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    }
+  }
+});
+
+test('P1-3 tipografía rem: mínimos de 12/13/16 px y zoom al 200 % sin desbordes', async ({ page }) => {
+  for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    const label = `${viewport.width}×${viewport.height}`;
+
+    const smallest = await page.evaluate(() => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          return node.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        },
+      });
+      let min = Infinity;
+      const offenders = [];
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const el = node.parentElement;
+        if (!el || el.closest('[hidden]')) continue;
+        const styles = getComputedStyle(el);
+        if (styles.display === 'none' || styles.visibility === 'hidden') continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const size = parseFloat(styles.fontSize);
+        min = Math.min(min, size);
+        if (size < 12) offenders.push(`${el.tagName}.${el.className} ${size}`);
+      }
+      return { min, offenders };
+    });
+    expect(smallest.offenders, label).toEqual([]);
+    expect(smallest.min, label).toBeGreaterThanOrEqual(12);
+
+    const sizes = await page.evaluate(() => {
+      const px = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+      return {
+        dayName: px('.mobile-day-tab-name'),
+        dayDate: px('.mobile-day-tab-date'),
+        blockTitle: px('.mobile-block-title'),
+        blockTime: px('.mobile-block-time'),
+        blockMeta: px('.mobile-block-meta'),
+        blockTag: px('.mobile-block-tag'),
+        summary: px('.stats-line'),
+        filtersSummary: px('.filters-summary'),
+        typesSummary: px('.types-help-summary'),
+      };
+    });
+    expect(sizes.dayName).toBeGreaterThanOrEqual(12);
+    expect(sizes.blockTitle).toBeGreaterThanOrEqual(14);
+    expect(sizes.blockTime).toBeGreaterThanOrEqual(13);
+    expect(sizes.blockMeta).toBeGreaterThanOrEqual(13);
+    expect(sizes.summary).toBeGreaterThanOrEqual(13);
+    expect(sizes.filtersSummary).toBeGreaterThanOrEqual(13);
+    expect(sizes.typesSummary).toBeGreaterThanOrEqual(13);
+
+    // Help and question labels are at least 13 px; inputs are 16 px to avoid iOS zoom.
+    await page.locator('.types-help-summary').click();
+    expect(
+      parseFloat(await page.locator('.types-help .planner-hint').evaluate((el) => getComputedStyle(el).fontSize)),
+    ).toBeGreaterThanOrEqual(13);
+    await page.locator('.filters-summary').click();
+    for (const selector of ['#searchInput', '#filterType', '#filterSubject']) {
+      expect(parseFloat(await page.locator(selector).evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    }
+    await page.locator('.mobile-add-btn').click();
+    await page.waitForSelector('#blockDialog[open]');
+    for (const selector of ['#fTitle', '#fSubject', '#fStart', '#fEnd', '#fReminder', '#fNotes']) {
+      expect(parseFloat(await page.locator(selector).evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    }
+    expect(
+      parseFloat(await page.locator('#blockDialog .field-label').first().evaluate((el) => getComputedStyle(el).fontSize)),
+    ).toBeGreaterThanOrEqual(13);
+    await page.locator('#cancelBtn').click();
+    await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  }
+
+  // html{font-size:200%} doubles text tokens and keeps the page inside the viewport.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+  const mobileSelectors = [
+    '.brand h1',
+    '#plannerTitle',
+    '.period-label',
+    '.view-toggle-btn',
+    '.mobile-day-tab-name',
+    '.mobile-day-tab-date',
+    '.mobile-block-title',
+    '.mobile-block-time',
+    '.mobile-block-meta',
+    '.mobile-block-tag',
+    '.stats-line',
+    '.filters-summary',
+    '.types-help-summary',
+    '.card .eyebrow',
+  ];
+  const readSizes = (selectors) =>
+    page.evaluate((list) => {
+      const result = {};
+      for (const selector of list) {
+        const el = document.querySelector(selector);
+        if (el) result[selector] = parseFloat(getComputedStyle(el).fontSize);
+      }
+      return result;
+    }, selectors);
+  const before = await readSizes(mobileSelectors);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  const after = await readSizes(mobileSelectors);
+  for (const selector of mobileSelectors) {
+    expect(after[selector] / before[selector], selector).toBeCloseTo(2, 2);
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.locator('.filters-summary').click();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    'filtros abiertos al 200 %',
+  ).toBeLessThanOrEqual(0);
+  await page.locator('.filters-summary').click();
+  await page.locator('.types-help-summary').click();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    'tipos abiertos al 200 %',
+  ).toBeLessThanOrEqual(0);
+
+  // Desktop tokens (chips, legend, hint, field labels) also double at 200 % without overflow.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload({ waitUntil: 'networkidle' });
+  const desktopSelectors = ['.stat-chip', '.legend', '.planner-hint', '#plannerTitle'];
+  const desktopBefore = await readSizes(desktopSelectors);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  const desktopAfter = await readSizes(desktopSelectors);
+  for (const selector of desktopSelectors) {
+    expect(desktopAfter[selector] / desktopBefore[selector], selector).toBeCloseTo(2, 2);
+  }
+  await page.locator('#addBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  const fieldLabelSize = parseFloat(
+    await page.locator('#blockDialog .field-label').first().evaluate((el) => getComputedStyle(el).fontSize),
+  );
+  expect(fieldLabelSize).toBeGreaterThanOrEqual(26);
+  await page.locator('#cancelBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    'escritorio al 200 %',
+  ).toBeLessThanOrEqual(0);
+
+  // 200 % browser zoom on a phone equals a 195 CSS px viewport: reflow, no clip.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
+  await page.setViewportSize({ width: 195, height: 422 });
+  await page.reload({ waitUntil: 'networkidle' });
+  const zoom = await page.evaluate(() => {
+    const controls = ['#themeToggleBtn', '#printBtn', '#addBtn', '#profileMenuBtn', '#sharePlanBtn'];
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      controls: controls.map((selector) => {
+        const el = document.querySelector(selector);
+        const rect = el.getBoundingClientRect();
+        return {
+          selector,
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          height: rect.height,
+        };
+      }),
+    };
+  });
+  expect(zoom.overflow).toBeLessThanOrEqual(0);
+  for (const control of zoom.controls) {
+    expect(control.left, control.selector).toBeGreaterThanOrEqual(0);
+    expect(control.right, control.selector).toBeLessThanOrEqual(195);
+    expect(control.width, control.selector).toBeGreaterThanOrEqual(44);
+    expect(control.height, control.selector).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test('P1-4 breakpoint 920: agenda móvil en tablet/horizontal y escritorio en 1280', async ({ page }) => {
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    const label = `${viewport.width}×${viewport.height}`;
+    await expect(page.locator('.mobile-week')).toBeVisible();
+    await expect(page.locator('.calendar-head')).toHaveCount(0);
+    await expect(page.locator('.mobile-day-strip')).toBeVisible();
+    const metrics = await page.evaluate(() => {
+      const planner = document.querySelector('.planner-card').getBoundingClientRect();
+      const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+      const strip = document.querySelector('.mobile-day-strip').getBoundingClientRect();
+      const block = document.querySelector('.mobile-block').getBoundingClientRect();
+      const calendarScroll = document.querySelector('.calendar-scroll');
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        calendarOverflow: calendarScroll.scrollWidth - calendarScroll.clientWidth,
+        stripTop: strip.top,
+        stripBottom: strip.bottom,
+        blockTop: block.top,
+        blockBottom: block.bottom,
+        plannerLeft: planner.left,
+        plannerRight: planner.right,
+        plannerTop: planner.top,
+        plannerBottom: planner.bottom,
+        sidebarLeft: sidebar.left,
+        sidebarTop: sidebar.top,
+        sidebarWidth: sidebar.width,
+      };
+    });
+    expect(metrics.overflow, label).toBeLessThanOrEqual(0);
+    expect(metrics.calendarOverflow, label).toBeLessThanOrEqual(0);
+    expect(metrics.stripTop, label).toBeGreaterThanOrEqual(0);
+    expect(metrics.stripBottom, label).toBeLessThanOrEqual(viewport.height);
+    if (viewport.width === 844) {
+      expect(metrics.blockTop, label).toBeGreaterThanOrEqual(0);
+      expect(metrics.blockBottom, label).toBeLessThanOrEqual(viewport.height);
+      // Landscape short viewport: planner and sidebar side by side, not overlapping.
+      expect(metrics.sidebarLeft, label).toBeGreaterThanOrEqual(metrics.plannerRight - 0.5);
+      expect(Math.abs(metrics.sidebarTop - metrics.plannerTop), label).toBeLessThanOrEqual(2);
+      expect(metrics.sidebarWidth, label).toBeGreaterThan(200);
+    } else {
+      // Tablet portrait stacks the sidebar below the planner.
+      expect(metrics.sidebarTop, label).toBeGreaterThanOrEqual(metrics.plannerBottom - 0.5);
+      expect(metrics.blockTop, label).toBeLessThanOrEqual(600);
+    }
+
+    // Two-month calendar also uses the mobile full-cell day targets at tablet width.
+    await page.locator('#viewMonthsBtn').click();
+    await expect(page.locator('.months-view')).toBeVisible();
+    const monthDay = await page.locator('.month-day').first().evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    });
+    expect(monthDay.width, `${label} month-day ancho`).toBeGreaterThanOrEqual(44);
+    expect(monthDay.height, `${label} month-day alto`).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      label,
+    ).toBeLessThanOrEqual(0);
+    await page.locator('#viewWeekBtn').click();
+  }
+
+  // 1280 keeps the desktop grid, toolbar, legend and sidebar beside the planner.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+  await expect(page.locator('.calendar-head')).toBeVisible();
+  await expect(page.locator('.mobile-week')).toHaveCount(0);
+  await expect(page.locator('.day-col')).toHaveCount(7);
+  await expect(page.locator('.planner-head .legend')).toBeVisible();
+  await expect(page.locator('.planner-hint')).toBeVisible();
+  const desktop = await page.evaluate(() => {
+    const planner = document.querySelector('.planner-card').getBoundingClientRect();
+    const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      sidebarLeft: sidebar.left,
+      plannerRight: planner.right,
+      sidebarTop: sidebar.top,
+      plannerTop: planner.top,
+    };
+  });
+  expect(desktop.overflow).toBeLessThanOrEqual(0);
+  expect(desktop.sidebarLeft).toBeGreaterThanOrEqual(desktop.plannerRight - 0.5);
+  expect(Math.abs(desktop.sidebarTop - desktop.plannerTop)).toBeLessThanOrEqual(2);
+});

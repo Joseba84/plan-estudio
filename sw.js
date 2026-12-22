@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plan-estudio-v12';
+const CACHE_NAME = 'plan-estudio-v13';
 const CORE_ASSETS = [
   './',
   './index.html',

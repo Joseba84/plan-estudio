@@ -1191,3 +1191,125 @@ export function getUpcomingReminders(state, now = new Date(), horizonDays = 21) 
 
   return reminders.sort((a, b) => a.triggerAt - b.triggerAt);
 }
+
+/* ---------- Subject colour tokens ---------- */
+
+function parseHexColor(hex) {
+  const value = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return null;
+  return {
+    r: parseInt(value.slice(0, 2), 16),
+    g: parseInt(value.slice(2, 4), 16),
+    b: parseInt(value.slice(4, 6), 16),
+  };
+}
+
+function rgbToHex({ r, g, b }) {
+  const channel = (value) =>
+    Math.round(Math.max(0, Math.min(255, value)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${channel(r)}${channel(g)}${channel(b)}`;
+}
+
+function mixHex(fromHex, toHex, amount) {
+  const from = parseHexColor(fromHex);
+  const to = parseHexColor(toHex);
+  const ratio = Math.max(0, Math.min(1, amount));
+  return rgbToHex({
+    r: from.r + (to.r - from.r) * ratio,
+    g: from.g + (to.g - from.g) * ratio,
+    b: from.b + (to.b - from.b) * ratio,
+  });
+}
+
+function rgbToHsl({ r, g, b }) {
+  const red = r / 255;
+  const green = g / 255;
+  const blue = b / 255;
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  const lightness = (max + min) / 2;
+  const delta = max - min;
+  if (delta === 0) return { h: 0, s: 0, l: lightness };
+  const saturation = delta / (1 - Math.abs(2 * lightness - 1));
+  let hue;
+  if (max === red) hue = ((green - blue) / delta) % 6;
+  else if (max === green) hue = (blue - red) / delta + 2;
+  else hue = (red - green) / delta + 4;
+  hue *= 60;
+  if (hue < 0) hue += 360;
+  return { h: hue, s: saturation, l: lightness };
+}
+
+function hslToRgb({ h, s, l }) {
+  const chroma = (1 - Math.abs(2 * l - 1)) * s;
+  const section = (((h % 360) + 360) % 360) / 60;
+  const x = chroma * (1 - Math.abs((section % 2) - 1));
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  if (section < 1) [red, green, blue] = [chroma, x, 0];
+  else if (section < 2) [red, green, blue] = [x, chroma, 0];
+  else if (section < 3) [red, green, blue] = [0, chroma, x];
+  else if (section < 4) [red, green, blue] = [0, x, chroma];
+  else if (section < 5) [red, green, blue] = [x, 0, chroma];
+  else [red, green, blue] = [chroma, 0, x];
+  const match = l - chroma / 2;
+  return { r: (red + match) * 255, g: (green + match) * 255, b: (blue + match) * 255 };
+}
+
+function luminance(hex) {
+  const { r, g, b } = parseHexColor(hex);
+  const linear = (value) => {
+    const channel = value / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+export function contrastRatio(foregroundHex, backgroundHex) {
+  const a = luminance(foregroundHex);
+  const b = luminance(backgroundHex);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function accessibleInk(baseHex, backgroundHex, direction) {
+  const rgb = parseHexColor(baseHex);
+  const hsl = rgbToHsl(rgb);
+  const step = direction === 'darken' ? -0.02 : 0.02;
+  let candidate = baseHex;
+  for (let index = 0; index <= 50; index += 1) {
+    candidate = rgbToHex(hslToRgb(hsl));
+    if (contrastRatio(candidate, backgroundHex) >= 4.6) return candidate;
+    hsl.l = Math.max(0, Math.min(1, hsl.l + step));
+  }
+  return direction === 'darken' ? '#000000' : '#ffffff';
+}
+
+/**
+ * Derives theme-specific subject ink, surface and border from the saved colour.
+ * Ink keeps a 4.6:1 contrast against the subject surface in light and dark.
+ */
+export function subjectColorTokens(hex) {
+  const rgb = parseHexColor(hex);
+  if (!rgb) return null;
+  const base = rgbToHex(rgb);
+  const lightBg = mixHex(base, '#fffdf9', 0.86);
+  const darkBg = mixHex('#0d111a', base, 0.18);
+  return {
+    color: base,
+    light: {
+      ink: accessibleInk(base, lightBg, 'darken'),
+      bg: lightBg,
+      border: mixHex(base, '#fffdf9', 0.5),
+    },
+    dark: {
+      ink: accessibleInk(base, darkBg, 'lighten'),
+      bg: darkBg,
+      border: mixHex('#0d111a', base, 0.52),
+    },
+  };
+}

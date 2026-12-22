@@ -80,6 +80,9 @@ for (const colorScheme of ['light', 'dark']) {
       await page.reload({ waitUntil: 'networkidle' });
       await expectNoAxeViolations(page, `${colorScheme} ${width}px con examen`);
       await page.locator('#viewWeekBtn').click();
+      if (width <= 920 && !(await page.locator('#filtersDetails').getAttribute('open'))) {
+        await page.locator('.filters-summary').click();
+      }
       for (const [opener, dialog, close] of AXE_DIALOGS) {
         await page.locator(opener).click();
         await page.waitForSelector(`${dialog}[open]`);
@@ -143,17 +146,27 @@ for (const width of [320, 360, 390, 412, 720]) {
     await createExamWithPlan(page);
 
     await expectTouchTargets(page, 'semana', [
-      '#profileMenuBtn', '#sharePlanBtn', '#viewWeekBtn', '#viewMonthsBtn', '#prevPeriodBtn',
-      '#nextPeriodBtn', '#todayBtn', '#searchInput', '#filterType', '#filterSubject',
-      '#subjectsBtn', '.mobile-day-tab', '.mobile-block', '.mobile-add-btn', '.exam-item',
+      '#themeToggleBtn', '#printBtn', '#profileMenuBtn', '#sharePlanBtn', '#viewWeekBtn',
+      '#viewMonthsBtn', '#prevPeriodBtn', '#nextPeriodBtn', '#todayBtn', '.filters-summary',
+      '.types-help-summary', '.mobile-day-tab', '.mobile-block', '.mobile-add-btn', '.exam-item',
       '#addExamBtn', '.plan-session-btn', '.plan-session-omit', '.plan-edit-btn',
       '#autoEnabled', '#autoSubject', '#autoDays input', '#autoStart', '#autoEnd',
       '.footer-actions .link-btn',
     ]);
 
+    // Filters are collapsed behind a disclosure on mobile; open it to use them.
+    await expect(page.locator('#filtersDetails')).not.toHaveAttribute('open', '');
+    await page.locator('.filters-summary').click();
+    await expect(page.locator('#filtersDetails')).toHaveAttribute('open', '');
+    await expectTouchTargets(page, 'filtros abiertos', [
+      '#searchInput', '#filterType', '#filterSubject', '#subjectsBtn',
+    ]);
     await page.locator('#searchInput').fill('Historia');
     await expectTouchTargets(page, 'filtros activos', ['#clearFiltersBtn']);
     await page.locator('#clearFiltersBtn').click();
+    await expect(page.locator('#searchInput')).toHaveValue('');
+    await page.locator('.filters-summary').click();
+    await expect(page.locator('#filtersDetails')).not.toHaveAttribute('open', '');
 
     // Omitting a suggestion and a plan session shows their «Restaurar» buttons.
     await openDialog(page, '.mobile-block--auto', '#blockDialog');
@@ -246,11 +259,13 @@ for (const width of [320, 360, 390, 412, 720]) {
     ]);
     await closeDialog(page, '#closeProfileDialog', '#profileDialog');
 
+    await page.locator('.filters-summary').click();
     await openDialog(page, '#subjectsBtn', '#subjectsDialog');
     await expectTouchTargets(page, 'materias', [
       '#closeSubjectsDialog', '[data-subject-color]', '[data-subject-tag]', '.subject-reset-btn',
     ]);
     await closeDialog(page, '#closeSubjectsDialog', '#subjectsDialog');
+    await page.locator('.filters-summary').click();
 
     await openDialog(page, '#guideBtn', '#guideDialog');
     await expectTouchTargets(page, 'guía', ['#closeGuideDialog']);

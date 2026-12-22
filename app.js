@@ -37,6 +37,7 @@ import {
   pruneSkippedPlanSessions,
   startOfMonthDate,
   startOfWeekDate,
+  subjectColorTokens,
   toLocalDateISO,
   toMinutes,
   validateBlock,
@@ -106,6 +107,14 @@ const subjectsDialog = $('#subjectsDialog');
 const closeSubjectsDialogBtn = $('#closeSubjectsDialog');
 const subjectsList = $('#subjectsList');
 const weekStats = $('#weekStats');
+const plannerCard = $('.planner-card');
+const plannerHead = $('.planner-head');
+const legend = $('.legend');
+const plannerHint = $('.planner-hint');
+const filtersDetails = $('#filtersDetails');
+const filterCount = $('#filterCount');
+const typesHelp = $('#typesHelp');
+const typesHelpBody = $('#typesHelpBody');
 const viewWeekBtn = $('#viewWeekBtn');
 const viewMonthsBtn = $('#viewMonthsBtn');
 const prevPeriodBtn = $('#prevPeriodBtn');
@@ -244,7 +253,31 @@ let twoMonthStart = startOfMonthDate(new Date());
 let mobileSelectedDay = weekdayFromISO(toLocalDateISO(new Date()));
 
 function isMobileLayout() {
-  return window.matchMedia('(max-width: 720px)').matches;
+  return window.matchMedia('(max-width: 920px)').matches;
+}
+
+// The day legend and the usage hint live in the desktop header/footer, but fold
+// into the mobile «Tipos y ayuda» disclosure so the first viewport stays calm.
+let lastMobileLayout = null;
+
+function syncResponsiveChrome() {
+  const mobile = isMobileLayout();
+  const changed = mobile !== lastMobileLayout;
+  if (mobile && typesHelpBody) {
+    if (legend?.parentElement !== typesHelpBody || plannerHint?.parentElement !== typesHelpBody) {
+      typesHelpBody.append(legend, plannerHint);
+    }
+  } else if (!mobile && legend && plannerHint && plannerHead && plannerCard) {
+    if (legend.parentElement === typesHelpBody) {
+      plannerHead.append(legend);
+      plannerCard.append(plannerHint);
+    }
+  }
+  if (changed) {
+    if (filtersDetails) filtersDetails.open = !mobile;
+    if (typesHelp) typesHelp.open = false;
+    lastMobileLayout = mobile;
+  }
 }
 
 let profiles = [];
@@ -411,6 +444,13 @@ function matchesFilter(item) {
 }
 
 function updateFilterUi() {
+  const activeCount = [activeFilterText, activeFilterType, activeFilterSubject].filter(
+    Boolean,
+  ).length;
+  if (filterCount) {
+    filterCount.hidden = activeCount === 0;
+    filterCount.textContent = activeCount === 1 ? '1 activo' : `${activeCount} activos`;
+  }
   if (!clearFiltersBtn) return;
   clearFiltersBtn.hidden = !filterIsActive();
 }
@@ -479,6 +519,21 @@ function defaultSubjectColor(subject) {
 function getSubjectStyle(subject) {
   if (!subject) return null;
   return state.subjectStyles?.[subject] || null;
+}
+
+// Theme-aware inline variables for a personalised subject colour.
+function subjectStyleVars(color) {
+  const tokens = subjectColorTokens(color);
+  if (!tokens) return '';
+  return [
+    `--subject-color:${tokens.color}`,
+    `--subject-ink-light:${tokens.light.ink}`,
+    `--subject-bg-light:${tokens.light.bg}`,
+    `--subject-border-light:${tokens.light.border}`,
+    `--subject-ink-dark:${tokens.dark.ink}`,
+    `--subject-bg-dark:${tokens.dark.bg}`,
+    `--subject-border-dark:${tokens.dark.border}`,
+  ].join(';');
 }
 
 function renderSubjectsDialog() {
@@ -663,7 +718,9 @@ function renderBlock(block, range) {
   const isManual = !isPlan && !isAuto;
   const isOnce = isManual && block.type !== 'examen' && isDatedBlock(block);
   const subjectStyle = block.subject ? getSubjectStyle(block.subject) : null;
-  const customColor = subjectStyle?.color || '';
+  const customSubject =
+    !isPlan && !isAuto && subjectStyle?.color ? subjectStyle.color : '';
+  const subjectVars = customSubject ? subjectStyleVars(customSubject) : '';
 
   let sizeClass = '';
   if (minutes <= 35) sizeClass = ' block--tiny';
@@ -721,7 +778,8 @@ function renderBlock(block, range) {
       data-plan-key="${escapeHtml(planKey)}"
       data-exam-id="${escapeHtml(block.examId || '')}"
       data-date="${occurrenceDate}"
-      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns};${customColor ? `--block-color:${customColor};` : ''}"
+      ${customSubject ? 'data-subject="true"' : ''}
+      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns};${subjectVars}"
       aria-label="${escapeHtml(ariaLabel)}"
       title="${escapeHtml(ariaLabel)}"
     >
@@ -927,7 +985,9 @@ function renderMobileBlock(block) {
   const isPlan = block.type === 'plan';
   const isAuto = Boolean(block.auto);
   const subjectStyle = block.subject ? getSubjectStyle(block.subject) : null;
-  const customColor = subjectStyle?.color || '';
+  const customSubject =
+    !isPlan && !isAuto && subjectStyle?.color ? subjectStyle.color : '';
+  const subjectVars = customSubject ? subjectStyleVars(customSubject) : '';
   const iconId = isPlan
     ? 'i-book'
     : isAuto
@@ -970,7 +1030,8 @@ function renderMobileBlock(block) {
       data-plan-key="${escapeHtml(planKey)}"
       data-exam-id="${escapeHtml(block.examId || '')}"
       data-date="${occurrenceDate}"
-      style="${customColor ? `--block-color:${customColor};` : ''}"
+      ${customSubject ? 'data-subject="true"' : ''}
+      style="${subjectVars}"
     >
       <span class="mobile-block-time">
         <strong>${block.start}</strong>
@@ -1119,18 +1180,21 @@ function renderStats(ctx) {
     weekStats.innerHTML = `
       <span class="stat-chip"><strong>${examsInRange.length}</strong> ${examWord}</span>
       <span class="stat-chip"><strong>${sessionsInRange.length}</strong> ${sessionWord} de repaso</span>
-      <span class="stat-chip"><strong>${formatDuration(studyMinutes)}</strong> planificadas</span>`;
+      <span class="stat-chip"><strong>${formatDuration(studyMinutes)}</strong> planificadas</span>
+      <span class="stats-line">${examsInRange.length} ${examWord} · ${sessionsInRange.length} ${sessionWord} de repaso · ${formatDuration(studyMinutes)} planificadas</span>`;
     return;
   }
 
   const stats = getStatsFromBlocks(ctx.weekData.allBlocks);
   const blockWord = stats.totalBlocks === 1 ? 'bloque' : 'bloques';
   const examWord = stats.examCount === 1 ? 'examen' : 'exámenes';
+  const examNote = stats.examCount > 0 ? ` · ${stats.examCount} ${examWord}` : '';
   weekStats.innerHTML = `
     <span class="stat-chip"><strong>${stats.totalBlocks}</strong> ${blockWord}</span>
     <span class="stat-chip"><strong>${formatDuration(stats.totalMinutes)}</strong> en total</span>
     <span class="stat-chip"><strong>${formatDuration(stats.studyMinutes)}</strong> de estudio</span>
-    <span class="stat-chip"><strong>${stats.examCount}</strong> ${examWord}</span>`;
+    <span class="stat-chip"><strong>${stats.examCount}</strong> ${examWord}</span>
+    <span class="stats-line">${stats.totalBlocks} ${blockWord} · ${formatDuration(stats.totalMinutes)}${examNote}</span>`;
 }
 
 /* ---------- Sidebar ---------- */
@@ -1569,13 +1633,10 @@ function renderLive() {
   renderPlanCard(ctx);
   if (sidebarFocus) document.querySelector(sidebarFocus)?.focus();
   renderAutoNote();
-  if (emptyOnboarding) {
-    emptyOnboarding.hidden = !(
-      state.blocks.length === 0 &&
-      !state.autoStudy.enabled &&
-      !filterIsActive()
-    );
-  }
+  const isEmpty =
+    state.blocks.length === 0 && !state.autoStudy.enabled && !filterIsActive();
+  if (emptyOnboarding) emptyOnboarding.hidden = !isEmpty;
+  if (plannerCard) plannerCard.classList.toggle('is-empty', isEmpty);
   queueReminderRefresh();
 }
 
@@ -3826,6 +3887,11 @@ filterSubjectSelect.addEventListener('change', () => {
 clearFiltersBtn.addEventListener('click', () => {
   resetFilters();
   renderLive();
+  if (isMobileLayout()) {
+    $('.filters-summary')?.focus();
+  } else if (searchInput) {
+    searchInput.focus();
+  }
 });
 
 subjectsBtn.addEventListener('click', () => {
@@ -4001,9 +4067,12 @@ window.addEventListener('storage', (event) => {
   renderLive();
 });
 
-const mobileLayoutQuery = window.matchMedia('(max-width: 720px)');
+const mobileLayoutQuery = window.matchMedia('(max-width: 920px)');
 if (typeof mobileLayoutQuery.addEventListener === 'function') {
-  mobileLayoutQuery.addEventListener('change', () => renderLive());
+  mobileLayoutQuery.addEventListener('change', () => {
+    syncResponsiveChrome();
+    renderLive();
+  });
 }
 // Rotating or resizing a phone can add or remove the two-month overflow.
 if (typeof ResizeObserver === 'function') {
@@ -4159,6 +4228,7 @@ if ('serviceWorker' in navigator) {
 /* ---------- Init ---------- */
 
 applyTheme(getStoredTheme());
+syncResponsiveChrome();
 initializeProfiles();
 renderProfileUi();
 renderAutoControls();
