@@ -10,7 +10,7 @@ export const LEGACY_STORAGE_KEY = 'plan-estudio-v1';
 export const PROFILES_KEY = 'plan-estudio-profiles-v1';
 export const ACTIVE_PROFILE_KEY = 'plan-estudio-active-profile-v1';
 export const PROFILE_DATA_PREFIX = 'plan-estudio-data-v1:';
-export const STORAGE_SCHEMA_VERSION = 2;
+export const STORAGE_SCHEMA_VERSION = 3;
 
 export function profileDataKey(profileId) {
   return `${PROFILE_DATA_PREFIX}${profileId}`;

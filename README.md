@@ -15,6 +15,7 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Recordatorios locales:** cada bloque puede tener un aviso (5, 10, 15, 30 min, 1 h o 1 día antes). Se activan desde el pie de página o al guardar un bloque con recordatorio y usan notificaciones locales de la PWA mientras la app esté abierta o instalada; no hay servidor push.
 - **Copia de seguridad JSON:** desde Perfiles puedes exportar el perfil activo a un archivo `.json` e importarlo después como perfil nuevo o sustituyendo el actual.
 - **Eventos multidía en conjunto:** los bloques creados en varios días comparten un grupo; al editar uno aparece la opción de aplicar cambios o eliminar todos los días del evento.
+- **Sugerencias eliminables y restaurables:** las sugerencias de reserva automática se pueden omitir por fecha desde su diálogo («Eliminar sugerencia») y las sesiones del plan de examen se pueden omitir desde el bloque del calendario, desde su tarjeta o eliminando una sesión concreta; luego se pueden restaurar desde el panel de reserva automática o desde el plan de estudio.
 - **Buscador, filtros y materias:** busca por texto, filtra por tipo o materia y personaliza **color y etiqueta por materia**.
 - **Arrastrar, redimensionar y acciones rápidas:** en escritorio puedes arrastrar bloques entre días/horas y redimensionarlos desde su borde inferior; en móvil, una pulsación larga abre acciones para editar, duplicar, mover de día o eliminar.
 - **Onboarding, plantillas y guía rápida:** los perfiles vacíos muestran un panel con plantillas (Universidad, Oposiciones, Entrenamiento) y una guía rápida en el pie.
@@ -118,7 +119,7 @@ La app usa **perfiles locales** para que la persistencia sea por usuario dentro 
 
 - `plan-estudio-profiles-v1`: lista de perfiles (id, nombre y fecha de creación).
 - `plan-estudio-active-profile-v1`: perfil activo.
-- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto, con `schemaVersion` actual (v2) y migración automática desde datos v1.
+- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto, con `schemaVersion` actual (v3) y migración automática desde datos v1/v2.
 - `plan-estudio-theme-v1`: preferencia de tema claro/oscuro.
 - **Migración automática:** si existía el plan antiguo en `plan-estudio-v1`, al actualizar se copia al perfil «Mi plan» y se elimina la clave antigua.
 - El botón «Restablecer plan de ejemplo» solo afecta al perfil activo. Eliminar un perfil borra sus datos de este navegador.

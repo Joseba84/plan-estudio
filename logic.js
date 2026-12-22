@@ -15,7 +15,7 @@ export const BLOCK_TYPES = {
   estudio: { label: 'Estudio', plural: 'estudio' },
 };
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const MIN_AUTO_MINUTES = 45;
 export const MIN_BLOCK_MINUTES = 15;
 export const DEFAULT_MAX_DAILY_MINUTES = 120;
@@ -33,6 +33,8 @@ export const EMPTY_STATE = {
   blocks: [],
   autoStudy: { ...DEFAULT_AUTO, enabled: false, days: [...DEFAULT_AUTO.days] },
   subjectStyles: {},
+  skippedAutoDates: [],
+  skippedPlanSessions: [],
 };
 
 export const DEFAULT_STATE = {
@@ -59,6 +61,8 @@ export const DEFAULT_STATE = {
   ],
   autoStudy: { ...DEFAULT_AUTO, days: [...DEFAULT_AUTO.days] },
   subjectStyles: {},
+  skippedAutoDates: [],
+  skippedPlanSessions: [],
 };
 
 export const PLAN_WINDOW = {
@@ -382,13 +386,29 @@ export function normalizeState(raw) {
     if (color || tag) subjectStyles[subject] = { color, tag };
   }
 
-  // Esquema actual (v2): añade seriesId, recordatorios, franja de examen,
-  // límite diario y estilos de materias. Los datos v1 se normalizan aquí.
+  const skippedAutoDates = Array.isArray(raw.skippedAutoDates)
+    ? [...new Set(raw.skippedAutoDates.filter(isValidDateISO))].sort()
+    : [];
+  const skippedPlanSessions = Array.isArray(raw.skippedPlanSessions)
+    ? [
+        ...new Set(
+          raw.skippedPlanSessions.filter(
+            (key) => typeof key === 'string' && key.length > 0 && key.length <= 200,
+          ),
+        ),
+      ].sort()
+    : [];
+
+  // Esquema actual (v3): añade seriesId, recordatorios, franja de examen,
+  // límite diario, estilos de materias y sugerencias omitidas/restaurables.
+  // Los datos v1/v2 se normalizan y migran aquí.
   return {
     schemaVersion: SCHEMA_VERSION,
     blocks,
     autoStudy,
     subjectStyles,
+    skippedAutoDates,
+    skippedPlanSessions,
   };
 }
 
@@ -496,6 +516,12 @@ export function generateAutoBlocks(state) {
 }
 
 export function generateAutoBlocksForDate(state, dateISO) {
+  if (
+    Array.isArray(state?.skippedAutoDates) &&
+    state.skippedAutoDates.includes(dateISO)
+  ) {
+    return [];
+  }
   const auto = state?.autoStudy;
   if (!validAutoWindow(auto)) return [];
   const weekday = weekdayFromISO(dateISO);
@@ -757,6 +783,10 @@ function placeStudySession({
   return duration;
 }
 
+export function planSessionKey(examId, dateISO, start) {
+  return `${examId}|${dateISO}|${start}`;
+}
+
 /**
  * Builds study plans for all exams. Sessions are spread across free slots
  * before each exam respecting classes, activities, automatic study and other
@@ -768,6 +798,9 @@ export function buildStudyPlans(state, now = new Date()) {
   const plans = [];
   const todayISO = toLocalDateISO(now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const skippedPlanSessions = new Set(
+    Array.isArray(state?.skippedPlanSessions) ? state.skippedPlanSessions : [],
+  );
 
   for (const exam of exams) {
     const windowStartMinutes = isTime(exam.studyWindowStart)
@@ -802,6 +835,8 @@ export function buildStudyPlans(state, now = new Date()) {
       availableMinutes: 0,
       scheduledMinutes: 0,
       missingMinutes: 0,
+      skippedSessionCount: 0,
+      skippedMinutes: 0,
       automaticTarget: false,
       daysUntil: null,
       status: 'unscheduled',
@@ -996,12 +1031,26 @@ export function buildStudyPlans(state, now = new Date()) {
       }
     }
 
+    const skippedHere = sessions.filter((session) =>
+      skippedPlanSessions.has(planSessionKey(exam.id, session.date, session.start)),
+    );
+    const activeSessions = sessions.filter(
+      (session) =>
+        !skippedPlanSessions.has(planSessionKey(exam.id, session.date, session.start)),
+    );
+    sessions.length = 0;
+    sessions.push(...activeSessions);
+
     sessions.sort(
       (a, b) =>
         a.date.localeCompare(b.date) ||
         toMinutes(a.start) - toMinutes(b.start),
     );
     const scheduledMinutes = sessions.reduce(
+      (sum, session) => sum + session.minutes,
+      0,
+    );
+    const skippedMinutes = skippedHere.reduce(
       (sum, session) => sum + session.minutes,
       0,
     );
@@ -1019,6 +1068,8 @@ export function buildStudyPlans(state, now = new Date()) {
       availableMinutes,
       scheduledMinutes,
       missingMinutes,
+      skippedSessionCount: skippedHere.length,
+      skippedMinutes,
       status,
     });
   }

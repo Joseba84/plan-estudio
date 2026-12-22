@@ -27,6 +27,7 @@ import {
   layoutBlocks,
   normalizeState,
   parseLocalDate,
+  planSessionKey,
   startOfWeekDate,
   toLocalDateISO,
   validateBlock,
@@ -709,6 +710,71 @@ test('buildStudyPlans handles past, today, undated and multiple exams without ov
   assert.equal(PLAN_WINDOW.start, '09:00');
 });
 
+test('skipped automatic study date removes the suggestion only that day', () => {
+  const state = baseState();
+  const wednesday = '2026-12-23';
+  const thursday = '2026-12-24';
+  assert.equal(generateAutoBlocksForDate(state, wednesday).length > 0, true);
+
+  const skipped = normalizeState({
+    ...state,
+    skippedAutoDates: [wednesday, 'fecha-mala', wednesday],
+  });
+  assert.deepEqual(skipped.skippedAutoDates, [wednesday]);
+  assert.deepEqual(generateAutoBlocksForDate(skipped, wednesday), []);
+  assert.equal(generateAutoBlocksForDate(skipped, thursday).length > 0, true);
+  // La plantilla semanal genérica no cambia; solo se omite esa fecha concreta.
+  assert.equal(generateAutoBlocks(skipped).filter((block) => block.day === 3).length, 1);
+});
+
+test('skipped exam plan sessions reduce the plan and can be restored', () => {
+  const state = baseState();
+  state.blocks.push({
+    id: 'examen-fisica',
+    title: 'Examen de Física',
+    type: 'examen',
+    subject: 'Física',
+    day: 7,
+    start: '09:00',
+    end: '10:30',
+    date: '2026-12-27',
+    location: '',
+    notes: '',
+    studyHours: null,
+  });
+  const now = new Date(2026, 11, 22, 10, 0);
+  const original = buildStudyPlans(state, now)[0];
+  const skippedSession = original.sessions[0];
+  const key = planSessionKey('examen-fisica', skippedSession.date, skippedSession.start);
+
+  const withSkipped = {
+    ...state,
+    skippedPlanSessions: [key, 'otra|clave|9:00'],
+  };
+  const partial = buildStudyPlans(withSkipped, now)[0];
+  assert.equal(partial.sessions.length, original.sessions.length - 1);
+  assert.equal(partial.skippedSessionCount, 1);
+  assert.equal(partial.skippedMinutes, skippedSession.minutes);
+  assert.equal(partial.scheduledMinutes, original.scheduledMinutes - skippedSession.minutes);
+  assert.equal(partial.status, 'partial');
+  assert.equal(
+    partial.sessions.some(
+      (session) =>
+        planSessionKey('examen-fisica', session.date, session.start) === key,
+    ),
+    false,
+  );
+
+  const restoredState = normalizeState({
+    ...state,
+    skippedPlanSessions: ['clave-mala'],
+  });
+  const restored = buildStudyPlans(restoredState, now)[0];
+  assert.equal(restored.sessions.length, original.sessions.length);
+  assert.equal(restored.status, 'full');
+  assert.equal(restored.skippedSessionCount, 0);
+});
+
 test('normalizeState migrates v1 data and preserves subject styles', () => {
   const migrated = normalizeState({
     blocks: [],
@@ -720,7 +786,7 @@ test('normalizeState migrates v1 data and preserves subject styles', () => {
       Historia: { color: '#112233', tag: '' },
     },
   });
-  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.schemaVersion, 3);
   assert.deepEqual(migrated.subjectStyles, {
     Física: { color: '#3b6ea5', tag: 'Examen' },
     Química: { color: '', tag: 'Lab' },

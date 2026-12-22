@@ -487,6 +487,83 @@ test('modo app: oculta la sección y el enlace para instalar', async ({ page, br
   await context.close();
 });
 
+test('sugerencias automáticas y de examen se pueden omitir y restaurar', async ({ page }) => {
+  await freshPage(page);
+  await expect(page.locator('.block--auto')).toHaveCount(6);
+
+  // Omitir una sugerencia de reserva automática
+  await page.locator('.block--auto').first().click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#deleteBlockBtn')).toBeVisible();
+  await expect(page.locator('#deleteBlockBtnLabel')).toHaveText('Eliminar sugerencia');
+  await page.locator('#deleteBlockBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('.block--auto')).toHaveCount(5);
+  let state = await readActiveState(page);
+  expect(state.skippedAutoDates).toHaveLength(1);
+  await expect(page.locator('#restoreAutoBtn')).toBeVisible();
+  await expect(page.locator('#restoreAutoBtn')).toContainText('Restaurar 1 sugerencia eliminada');
+  await page.locator('#restoreAutoBtn').click();
+  await expect(page.locator('.block--auto')).toHaveCount(6);
+  state = await readActiveState(page);
+  expect(state.skippedAutoDates).toEqual([]);
+  await expect(page.locator('#restoreAutoBtn')).toBeHidden();
+
+  // Crear examen con plan de estudio
+  const examDate = futureWeekdayISO(3, 8);
+  await page.locator('#addExamBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#fTitle').fill('Examen de Filosofía');
+  await page.locator('#fSubject').fill('Filosofía');
+  await page.locator('#fStart').fill('09:00');
+  await page.locator('#fEnd').fill('10:30');
+  await page.locator('#fDate').fill(examDate);
+  await page.locator('#fStudyHours').fill('2');
+  await page.locator('#fStudyWindowStart').fill('09:00');
+  await page.locator('#fStudyWindowEnd').fill('11:00');
+  await page.locator('#fMaxDaily').selectOption('60');
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+
+  await expect(page.locator('.plan-session-btn')).toHaveCount(3);
+  expect(await page.locator('.block--plan').count()).toBeGreaterThan(0);
+  const visiblePlanBlocks = await page.locator('.block--plan').count();
+
+  // Omitir desde el bloque del calendario
+  await page.locator('.block--plan').first().click();
+  await page.waitForSelector('#planSessionDialog[open]');
+  await expect(page.locator('#planSessionTitle')).toContainText('Estudiar Filosofía');
+  await page.locator('[data-plan-session-action="omit"]').click();
+  await page.waitForSelector('#planSessionDialog', { state: 'hidden' });
+  await expect(page.locator('.plan-session-btn')).toHaveCount(2);
+  state = await readActiveState(page);
+  expect(state.skippedPlanSessions).toHaveLength(1);
+
+  // Omitir desde la tarjeta Plan de estudio
+  await page.locator('.plan-session-omit').first().click();
+  await expect(page.locator('.plan-session-btn')).toHaveCount(1);
+  state = await readActiveState(page);
+  expect(state.skippedPlanSessions).toHaveLength(2);
+  await expect(page.locator('.plan-restore-btn')).toContainText('Restaurar 2 sesiones omitidas');
+
+  // Restaurar todas las sesiones omitidas del examen
+  await page.locator('.plan-restore-btn').click();
+  await expect(page.locator('.plan-session-btn')).toHaveCount(3);
+  await expect(page.locator('.block--plan')).toHaveCount(visiblePlanBlocks);
+  state = await readActiveState(page);
+  expect(state.skippedPlanSessions).toEqual([]);
+  await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
+
+  // Abrir diálogo y editar examen desde la sesión sugerida
+  await page.locator('.block--plan').first().click();
+  await page.waitForSelector('#planSessionDialog[open]');
+  await page.locator('[data-plan-session-action="edit"]').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#fTitle')).toHaveValue('Examen de Filosofía');
+  await page.locator('#cancelBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+});
+
 test('PWA: service worker, caché y recarga sin conexión', async ({ page, context }) => {
   await page.goto('./');
   await page.evaluate(async () => {
@@ -503,7 +580,7 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   });
   expect(sw.active).toBe(true);
   expect(sw.controller).toBe(true);
-  expect(sw.caches).toContain('plan-estudio-v11');
+  expect(sw.caches).toContain('plan-estudio-v12');
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });

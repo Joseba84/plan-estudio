@@ -741,12 +741,12 @@ svg.svg-sprite {
   --block-border: var(--type-plan-border);
   border-style: dotted;
   border-left-style: solid;
-  cursor: default;
+  cursor: pointer;
 }
 
 .block--plan:hover {
-  filter: none;
-  box-shadow: 0 1px 2px rgba(39, 35, 28, 0.05);
+  filter: brightness(0.97);
+  box-shadow: 0 8px 16px -10px rgba(39, 35, 28, 0.35);
 }
 
 .block-head {
@@ -1477,6 +1477,58 @@ svg.svg-sprite {
   list-style: none;
   scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
+}
+
+.plan-session-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.plan-session-row .plan-session-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-session-omit {
+  flex: 0 0 auto;
+  width: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--type-plan-border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--type-plan);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.plan-session-omit .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.plan-session-omit:hover {
+  border-color: rgba(180, 72, 59, 0.35);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.plan-session-omit:focus-visible {
+  outline: 3px solid rgba(180, 72, 59, 0.25);
+  outline-offset: 2px;
+}
+
+.plan-restore-btn,
+.auto-restore-btn {
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 11px;
+  text-align: left;
 }
 
 .plan-session-btn {
@@ -2867,6 +2919,32 @@ svg.svg-sprite {
   color: var(--ink);
 }
 
+.plan-session-modal {
+  width: min(430px, calc(100vw - 32px));
+}
+
+.plan-session-body {
+  padding: 22px;
+}
+
+.plan-session-info {
+  margin: 0 0 10px;
+  color: var(--type-plan);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.plan-session-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.plan-session-modal .share-import-actions {
+  margin-top: 14px;
+}
+
 /* ---------- Acciones rápidas móviles ---------- */
 
 .action-sheet {
@@ -3965,7 +4043,7 @@ body.is-dragging-block * {
     --block-border: var(--type-plan-border);
     border-style: dotted;
     border-left-style: solid;
-    cursor: default;
+    cursor: pointer;
   }
 
   .mobile-block:focus-visible {

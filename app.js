@@ -29,6 +29,8 @@ import {
   layoutBlocks,
   normalizeState,
   parseLocalDate,
+  examStudyTitle,
+  planSessionKey,
   startOfMonthDate,
   startOfWeekDate,
   toLocalDateISO,
@@ -112,6 +114,7 @@ const autoDays = $('#autoDays');
 const autoStart = $('#autoStart');
 const autoEnd = $('#autoEnd');
 const autoNote = $('#autoNote');
+const restoreAutoBtn = $('#restoreAutoBtn');
 
 const examList = $('#examList');
 const examCount = $('#examCount');
@@ -186,6 +189,9 @@ const seriesOptionsHint = $('#seriesOptionsHint');
 const applySeriesCheckbox = $('#applySeriesCheckbox');
 const formError = $('#formError');
 const deleteBlockBtn = $('#deleteBlockBtn');
+const deleteBlockBtnLabel = $('#deleteBlockBtnLabel');
+const planSessionDialog = $('#planSessionDialog');
+const planSessionContent = $('#planSessionContent');
 const closeDialogBtn = $('#closeDialog');
 const cancelBtn = $('#cancelBtn');
 const saveBtn = $('#saveBtn');
@@ -193,6 +199,8 @@ const saveBtn = $('#saveBtn');
 let editingId = null;
 let editingSeriesInfo = null;
 let editingBlockOriginal = null;
+let pendingAutoSuggestion = null;
+let pendingPlanSuggestion = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
 let pendingSharedPlan = null;
@@ -650,24 +658,27 @@ function renderBlock(block, range) {
     : BLOCK_TYPES[block.type]?.label || 'Bloque';
   let ariaLabel;
   if (isPlan) {
-    ariaLabel = `Plan de examen: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sesión sugerida para preparar el examen.`;
+    ariaLabel = `Plan de examen: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sesión sugerida; pulsa para omitirla o editar el examen.`;
   } else if (isAuto) {
-    ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sugerencia automática; pulsa para fijarla como bloque.`;
+    ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sugerencia automática; pulsa para fijarla o eliminarla.`;
   } else {
     ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Pulsa para editar.`;
   }
 
   const occurrenceDate = block.occurrenceDate || block.date || '';
-  const tag = isPlan ? 'div' : 'button';
-  const tagAttributes = isPlan ? 'role="note"' : 'type="button"';
+  const planKey = isPlan
+    ? planSessionKey(block.examId, block.date, block.start)
+    : '';
 
   return `
-    <${tag}
-      ${tagAttributes}
+    <button
+      type="button"
       class="block block--${block.type}${autoClass}${sizeClass}${isManual ? ' block--manual' : ''}"
       data-block-id="${escapeHtml(block.id || '')}"
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
+      data-plan-key="${escapeHtml(planKey)}"
+      data-exam-id="${escapeHtml(block.examId || '')}"
       data-date="${occurrenceDate}"
       style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns};${customColor ? `--block-color:${customColor};` : ''}"
       aria-label="${escapeHtml(ariaLabel)}"
@@ -680,7 +691,7 @@ function renderBlock(block, range) {
       <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
       ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
       ${isManual ? '<span class="block-resize-handle" aria-hidden="true"></span>' : ''}
-    </${tag}>`;
+    </button>`;
 }
 
 function renderWeekCalendar(ctx) {
@@ -887,16 +898,19 @@ function renderMobileBlock(block) {
   else if (isAuto) tags.push('Auto');
 
   const occurrenceDate = block.occurrenceDate || block.date || '';
-  const tag = isPlan ? 'div' : 'button';
-  const tagAttributes = isPlan ? 'role="note"' : 'type="button"';
+  const planKey = isPlan
+    ? planSessionKey(block.examId, block.date, block.start)
+    : '';
 
   return `
-    <${tag}
-      ${tagAttributes}
+    <button
+      type="button"
       class="mobile-block mobile-block--${block.type}${isAuto ? ' mobile-block--auto' : ''}${isPlan ? ' mobile-block--plan' : ''}"
       data-block-id="${escapeHtml(block.id || '')}"
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
+      data-plan-key="${escapeHtml(planKey)}"
+      data-exam-id="${escapeHtml(block.examId || '')}"
       data-date="${occurrenceDate}"
       style="${customColor ? `--block-color:${customColor};` : ''}"
     >
@@ -912,7 +926,7 @@ function renderMobileBlock(block) {
         ${meta ? `<span class="mobile-block-meta">${escapeHtml(meta)}</span>` : ''}
         ${tags.length > 0 ? `<span class="mobile-block-tags">${tags.map((tagLabel) => `<span class="mobile-block-tag">${escapeHtml(tagLabel)}</span>`).join('')}</span>` : ''}
       </span>
-    </${tag}>`;
+    </button>`;
 }
 
 function renderMobileWeekCalendar(ctx) {
@@ -1126,6 +1140,14 @@ function renderAutoNote() {
 
   autoNote.className = className;
   autoNote.textContent = text;
+  const skippedCount = Array.isArray(state.skippedAutoDates)
+    ? state.skippedAutoDates.length
+    : 0;
+  restoreAutoBtn.hidden = skippedCount === 0;
+  restoreAutoBtn.textContent =
+    skippedCount === 1
+      ? 'Restaurar 1 sugerencia eliminada'
+      : `Restaurar ${skippedCount} sugerencias eliminadas`;
 }
 
 function renderExams() {
@@ -1228,10 +1250,24 @@ function planSummary(plan) {
     };
   }
   if (plan.status === 'partial') {
+    const skippedNote =
+      plan.skippedSessionCount > 0
+        ? ` (${plan.skippedSessionCount} ${
+            plan.skippedSessionCount === 1 ? 'sesión omitida' : 'sesiones omitidas'
+          })`
+        : ' por falta de huecos';
     return {
       text: `Solo caben ${formatDuration(plan.scheduledMinutes)} de ${formatDuration(
         plan.targetMinutes,
-      )} objetivo${autoLabel} · faltan ${formatDuration(plan.missingMinutes)} por falta de huecos.`,
+      )} objetivo${autoLabel} · faltan ${formatDuration(plan.missingMinutes)}${skippedNote}.`,
+      className: 'plan-summary is-warning',
+    };
+  }
+  if (plan.skippedSessionCount > 0) {
+    return {
+      text: `Has omitido ${plan.skippedSessionCount} ${
+        plan.skippedSessionCount === 1 ? 'sesión sugerida' : 'sesiones sugeridas'
+      }. Puedes restaurarla${plan.skippedSessionCount === 1 ? '' : 's'} desde este panel.`,
       className: 'plan-summary is-warning',
     };
   }
@@ -1287,21 +1323,42 @@ function renderPlanCard(ctx) {
       const sessionsHtml =
         plan.sessions.length > 0
           ? `<ul class="plan-sessions" aria-label="Sesiones de estudio para ${escapeHtml(plan.examTitle)}">${plan.sessions
-              .map(
-                (session) => `
-                  <li>
+              .map((session) => {
+                const key = planSessionKey(plan.examId, session.date, session.start);
+                const dateLabel = formatSessionDate(session.date);
+                const timeLabel = formatTimeRange(session.start, session.end);
+                return `
+                  <li class="plan-session-row">
                     <button
                       type="button"
                       class="plan-session-btn"
                       data-plan-date="${session.date}"
-                      title="Abrir la semana del ${escapeHtml(formatSessionDate(session.date))}"
+                      title="Abrir la semana del ${escapeHtml(dateLabel)}"
                     >
-                      <span>${escapeHtml(formatSessionDate(session.date))}</span>
-                      <span class="plan-session-time">${escapeHtml(formatTimeRange(session.start, session.end))}</span>
+                      <span>${escapeHtml(dateLabel)}</span>
+                      <span class="plan-session-time">${escapeHtml(timeLabel)}</span>
                     </button>
-                  </li>`,
-              )
+                    <button
+                      type="button"
+                      class="plan-session-omit"
+                      data-plan-omit="${escapeHtml(key)}"
+                      aria-label="Omitir sesión del ${escapeHtml(dateLabel)}"
+                      title="Omitir esta sesión"
+                    >
+                      <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+                    </button>
+                  </li>`;
+              })
               .join('')}</ul>`
+          : '';
+      const skippedForExam = (state.skippedPlanSessions || []).filter((key) =>
+        key.startsWith(`${plan.examId}|`),
+      ).length;
+      const restoreHtml =
+        skippedForExam > 0
+          ? `<button type="button" class="link-btn plan-restore-btn" data-restore-plan-exam="${escapeHtml(plan.examId)}">Restaurar ${skippedForExam} ${
+              skippedForExam === 1 ? 'sesión omitida' : 'sesiones omitidas'
+            }</button>`
           : '';
 
       return `
@@ -1315,9 +1372,84 @@ function renderPlanCard(ctx) {
           </div>
           <p class="${summary.className}">${escapeHtml(summary.text)}</p>
           ${sessionsHtml}
+          ${restoreHtml}
         </article>`;
     })
     .join('');
+}
+
+function omitPlanSession(key) {
+  if (!key) return;
+  state.skippedPlanSessions = [
+    ...new Set([...(state.skippedPlanSessions || []), key]),
+  ].sort();
+  persist();
+  renderLive();
+  showToast('Sesión omitida');
+}
+
+function restorePlanSessions(examId) {
+  if (!examId) return;
+  const prefix = `${examId}|`;
+  state.skippedPlanSessions = (state.skippedPlanSessions || []).filter(
+    (key) => !key.startsWith(prefix),
+  );
+  persist();
+  renderLive();
+  showToast('Sesiones restauradas');
+}
+
+function renderPlanSuggestionDialog() {
+  if (!pendingPlanSuggestion) return;
+  const { key, examId } = pendingPlanSuggestion;
+  const exam = state.blocks.find((block) => block.id === examId);
+  if (!exam) {
+    planSessionDialog.close();
+    return;
+  }
+  const parts = key.split('|');
+  const dateISO = parts[1] || exam.date || '';
+  const start = parts[2] || '';
+  const plan = buildStudyPlans(state, new Date()).find(
+    (item) => item.examId === examId,
+  );
+  const session = plan?.sessions.find(
+    (item) => planSessionKey(examId, item.date, item.start) === key,
+  );
+  const title = session?.title || examStudyTitle(exam);
+  const dateLabel = isValidDateISO(dateISO) ? formatSessionDate(dateISO) : '';
+  const timeLabel = session ? formatTimeRange(session.start, session.end) : start;
+
+  planSessionContent.innerHTML = `
+    <div class="action-sheet-head">
+      <div>
+        <p class="eyebrow">Sesión sugerida</p>
+        <h2 id="planSessionTitle">${escapeHtml(title)}</h2>
+      </div>
+      <button type="button" class="icon-btn" data-plan-session-close aria-label="Cerrar sesión sugerida">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <p class="plan-session-info">${escapeHtml(dateLabel)}${timeLabel ? ` · ${escapeHtml(timeLabel)}` : ''}</p>
+    <p class="plan-session-text">
+      Sesión propuesta para preparar «${escapeHtml(exam.title)}». Si la omites, dejará de
+      ocupar tu calendario y podrás restaurarla desde el plan de estudio.
+    </p>
+    <div class="share-import-actions">
+      <button type="button" class="btn btn-primary" data-plan-session-action="omit">Omitir esta sesión</button>
+      <button type="button" class="btn btn-ghost" data-plan-session-action="edit">Editar examen</button>
+      <button type="button" class="btn btn-ghost" data-plan-session-action="cancel">Cancelar</button>
+    </div>`;
+}
+
+function openPlanSuggestionDialog(key) {
+  if (!key) return;
+  const examId = String(key).split('|')[0];
+  const exam = state.blocks.find((block) => block.id === examId);
+  if (!exam) return;
+  pendingPlanSuggestion = { key, examId };
+  renderPlanSuggestionDialog();
+  if (!planSessionDialog.open) planSessionDialog.showModal();
 }
 
 function renderLive() {
@@ -1717,6 +1849,7 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
   editingId = mode === 'edit' && block ? block.id : null;
   editingSeriesInfo = null;
   editingBlockOriginal = null;
+  pendingAutoSuggestion = null;
   applySeriesCheckbox.checked = false;
 
   if (mode === 'edit' && block) {
@@ -1771,16 +1904,23 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
     dialogEyebrow.textContent = `${dayById(source.day).name} · ${formatTimeRange(source.start, source.end)}`;
     dialogTitle.textContent = 'Editar bloque';
     deleteBlockBtn.hidden = false;
+    deleteBlockBtnLabel.textContent = 'Eliminar';
     saveBtn.textContent = 'Guardar cambios';
   } else if (isAutoPrefill) {
+    pendingAutoSuggestion = {
+      date: isValidDateISO(source.date) ? source.date : '',
+      day: Number(source.day),
+    };
     dialogEyebrow.textContent = 'Sugerencia automática';
     dialogTitle.textContent = 'Fijar bloque de estudio';
-    deleteBlockBtn.hidden = true;
+    deleteBlockBtn.hidden = false;
+    deleteBlockBtnLabel.textContent = 'Eliminar sugerencia';
     saveBtn.textContent = 'Fijar bloque';
   } else {
     dialogEyebrow.textContent = 'Nuevo bloque';
     dialogTitle.textContent = 'Añadir al plan';
     deleteBlockBtn.hidden = true;
+    deleteBlockBtnLabel.textContent = 'Eliminar';
     saveBtn.textContent = 'Guardar bloque';
   }
 
@@ -2715,7 +2855,10 @@ calendar.addEventListener('click', (event) => {
 
   const mobileBlock = event.target.closest('.mobile-block');
   if (mobileBlock) {
-    if (mobileBlock.dataset.plan === 'true') return;
+    if (mobileBlock.dataset.plan === 'true') {
+      openPlanSuggestionDialog(mobileBlock.dataset.planKey);
+      return;
+    }
     const blockId = mobileBlock.dataset.blockId;
     if (mobileBlock.dataset.auto === 'true') {
       const dateISO = mobileBlock.dataset.date;
@@ -2733,7 +2876,10 @@ calendar.addEventListener('click', (event) => {
   const blockEl = event.target.closest('.block');
   if (blockEl) {
     event.stopPropagation();
-    if (blockEl.dataset.plan === 'true') return;
+    if (blockEl.dataset.plan === 'true') {
+      openPlanSuggestionDialog(blockEl.dataset.planKey);
+      return;
+    }
 
     const blockId = blockEl.dataset.blockId;
     if (blockEl.dataset.auto === 'true') {
@@ -2859,6 +3005,16 @@ examList.addEventListener('click', (event) => {
 });
 
 planList.addEventListener('click', (event) => {
+  const omitButton = event.target.closest('[data-plan-omit]');
+  if (omitButton) {
+    omitPlanSession(omitButton.dataset.planOmit);
+    return;
+  }
+  const restoreButton = event.target.closest('[data-restore-plan-exam]');
+  if (restoreButton) {
+    restorePlanSessions(restoreButton.dataset.restorePlanExam);
+    return;
+  }
   const editButton = event.target.closest('[data-plan-exam-id]');
   if (editButton) {
     const exam = state.blocks.find(
@@ -2871,6 +3027,47 @@ planList.addEventListener('click', (event) => {
   if (sessionButton) {
     goToWeekOfDate(sessionButton.dataset.planDate);
   }
+});
+
+restoreAutoBtn.addEventListener('click', () => {
+  state.skippedAutoDates = [];
+  persist();
+  renderLive();
+  showToast('Sugerencias restauradas');
+});
+
+planSessionContent.addEventListener('click', (event) => {
+  if (event.target.closest('[data-plan-session-close]')) {
+    planSessionDialog.close();
+    return;
+  }
+  const button = event.target.closest('[data-plan-session-action]');
+  if (!button || !pendingPlanSuggestion) return;
+  const action = button.dataset.planSessionAction;
+  const { key, examId } = pendingPlanSuggestion;
+  if (action === 'omit') {
+    omitPlanSession(key);
+    planSessionDialog.close();
+    return;
+  }
+  if (action === 'edit') {
+    planSessionDialog.close();
+    const exam = state.blocks.find((block) => block.id === examId);
+    if (exam) openBlockDialog({ mode: 'edit', block: exam });
+    return;
+  }
+  if (action === 'cancel') {
+    planSessionDialog.close();
+  }
+});
+
+planSessionDialog.addEventListener('click', (event) => {
+  if (event.target === planSessionDialog) planSessionDialog.close();
+});
+
+planSessionDialog.addEventListener('close', () => {
+  pendingPlanSuggestion = null;
+  planSessionContent.innerHTML = '';
 });
 
 addBtn.addEventListener('click', () => {
@@ -3176,6 +3373,19 @@ blockForm.addEventListener('submit', (event) => {
 });
 
 deleteBlockBtn.addEventListener('click', () => {
+  if (!editingId && pendingAutoSuggestion) {
+    const dateISO = pendingAutoSuggestion.date;
+    if (isValidDateISO(dateISO)) {
+      state.skippedAutoDates = [
+        ...new Set([...(state.skippedAutoDates || []), dateISO]),
+      ].sort();
+      persist();
+      closeBlockDialog();
+      renderLive();
+      showToast('Sugerencia eliminada');
+    }
+    return;
+  }
   if (!editingId) return;
   if (applySeriesCheckbox.checked && editingSeriesInfo) {
     const seriesId = editingSeriesInfo.seriesId;
@@ -3263,8 +3473,10 @@ blockDialog.addEventListener('close', () => {
   editingId = null;
   editingSeriesInfo = null;
   editingBlockOriginal = null;
+  pendingAutoSuggestion = null;
   applySeriesCheckbox.checked = false;
   seriesOptions.hidden = true;
+  deleteBlockBtnLabel.textContent = 'Eliminar';
   clearFormError();
 });
 

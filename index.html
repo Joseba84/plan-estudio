@@ -350,6 +350,7 @@
               </div>
 
               <p class="auto-note" id="autoNote" aria-live="polite"></p>
+              <button type="button" class="link-btn auto-restore-btn" id="restoreAutoBtn" hidden></button>
             </div>
           </section>
 
@@ -649,7 +650,7 @@
         <div class="modal-actions">
           <button type="button" class="btn btn-danger-ghost" id="deleteBlockBtn" hidden>
             <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
-            Eliminar
+            <span id="deleteBlockBtnLabel">Eliminar</span>
           </button>
           <span class="modal-spacer"></span>
           <button type="button" class="btn btn-ghost" id="cancelBtn">Cancelar</button>
@@ -762,6 +763,10 @@
         </p>
         <ul class="subjects-list" id="subjectsList"></ul>
       </div>
+    </dialog>
+
+    <dialog class="modal plan-session-modal" id="planSessionDialog" aria-labelledby="planSessionTitle">
+      <div class="plan-session-body" id="planSessionContent"></div>
     </dialog>
 
     <dialog class="modal action-sheet" id="blockActionsDialog" aria-labelledby="blockActionsTitle">
