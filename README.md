@@ -9,6 +9,7 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Horario semanal de lunes a domingo** con navegación por semanas y cuadrícula horaria (08:00–21:00 por defecto; se amplía automáticamente si añades bloques antes o después). La vista **Semana** es la principal; la vista **2 meses** muestra los dos meses siguientes con los exámenes y las sesiones de estudio planificadas, y permite saltar a la semana de cualquier día o sesión.
 - **Bloques editables** de cuatro tipos: clase, examen, actividad y estudio. Las **actividades** son eventos que no son de estudio (por ejemplo, entrenamiento, gimnasio o recados): ocupan horario y quedan visibles para conocer tu tiempo disponible real. Haz clic en cualquier hueco para crear uno, o en un bloque para editarlo o eliminarlo.
 - **Varios días a la vez:** al programar una clase, actividad o estudio puedes marcar **varios días** en el formulario y el bloque se crea en todos ellos. Al editar un bloque existente se actualiza su día y, si marcas días adicionales, se añaden copias en esos días. Los exámenes siguen usando una fecha concreta.
+- **Todas las semanas o solo esta semana:** al crear o editar una clase, actividad o estudio eliges en «Se repite» entre **«Todas las semanas»** (por defecto, forma parte de tu rutina semanal) y **«Solo esta semana»**, que crea el bloque únicamente en la semana que estás viendo; con varios días marcados se crea uno por día, agrupados como evento multidía. Al editar puedes cambiar de opción: «Solo esta semana» deja el bloque solo en la semana de la ocurrencia que abriste y «Todas las semanas» lo vuelve a repetir cada semana. Arrastrar, mover de día o duplicar un bloque de una sola semana mantiene su fecha concreta.
 - **Reserva automática de huecos libres:** elige materia (por ejemplo, Física), días y franja horaria. La app rellena con «Estudiar Física» los huecos libres de al menos 45 minutos, teniendo en cuenta todas las clases, exámenes y actividades (incluidos entrenamientos). Si un día tienes clase particular o entrenamiento, ese hueco no se reserva.
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
 - **Plan de estudio por examen inteligente:** calcula cuánto tiempo libre tienes antes del examen y reparte sesiones de 30–60 minutos evitando clases, actividades, reservas automáticas y otros exámenes. Puedes configurar **horas objetivo, franja horaria, límite diario** (2 h por defecto) y la app reserva una **sesión final de repaso** con las sesiones de estudio espaciadas. Por defecto usa la franja 09:00–20:00 para evitar horas muy tardías. Las sesiones sugeridas aparecen en el calendario semanal y en la vista de dos meses. Al crear un examen puedes desmarcar «Generar plan de estudio» y generarlo después desde la ficha del examen («Generar plan»); si ya tiene plan, «Regenerar plan» lo recalcula con los datos del formulario y, previa confirmación, restaura las sesiones omitidas.
@@ -45,7 +46,7 @@ Los **perfiles nuevos** se crean vacíos: sin bloques de ejemplo y con la reserv
 4. Si no indicas horas objetivo, se estiman automáticamente: `mínimo 2 h`, `0,75 h por día restante`, `máximo 8 h`. Puedes fijar otro valor en el formulario del examen.
 5. Si hay menos huecos que horas objetivo, el plan muestra solo lo que cabe e indica cuánto falta.
 
-Los exámenes con fecha son eventos de una sola fecha (no se repiten cada semana); las clases, actividades y bloques de estudio sin fecha sí forman parte de la rutina semanal.
+Los exámenes con fecha son eventos de una sola fecha (no se repiten cada semana), igual que las clases, actividades y bloques de estudio marcados «Solo esta semana»; los que no tienen fecha («Todas las semanas») forman parte de la rutina semanal.
 
 ## Uso local
 
@@ -123,7 +124,7 @@ La app usa **perfiles locales** para que la persistencia sea por usuario dentro 
 
 - `plan-estudio-profiles-v1`: lista de perfiles (id, nombre y fecha de creación).
 - `plan-estudio-active-profile-v1`: perfil activo.
-- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto, con `schemaVersion` actual (v3) y migración automática desde datos v1/v2.
+- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto, con `schemaVersion` actual (v3) y migración automática desde datos v1/v2. En cada bloque, `date` vacío significa que se repite cada semana en su `day`; con una fecha `AAAA-MM-DD` ocurre solo ese día (exámenes y bloques «Solo esta semana»).
 - `plan-estudio-theme-v1`: preferencia de tema claro/oscuro.
 - **Migración automática:** si existía el plan antiguo en `plan-estudio-v1`, al actualizar se copia al perfil «Mi plan» y se elimina la clave antigua.
 - El botón «Restablecer plan de ejemplo» solo afecta al perfil activo. Eliminar un perfil borra sus datos de este navegador.

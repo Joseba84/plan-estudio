@@ -563,6 +563,27 @@
             </div>
           </div>
 
+          <fieldset class="type-field span-2" id="repeatField">
+            <legend>Se repite</legend>
+            <div class="type-options repeat-options">
+              <label class="type-option type-option--repeat">
+                <input type="radio" name="repeat" value="weekly" id="fRepeatWeekly" checked />
+                <span class="type-option-body">Todas las semanas</span>
+              </label>
+              <label class="type-option type-option--repeat">
+                <input
+                  type="radio"
+                  name="repeat"
+                  value="once"
+                  id="fRepeatOnce"
+                  aria-describedby="repeatHint"
+                />
+                <span class="type-option-body">Solo esta semana</span>
+              </label>
+            </div>
+            <p class="type-hint" id="repeatHint"></p>
+          </fieldset>
+
           <label class="field">
             <span class="field-label">Inicio</span>
             <input type="time" id="fStart" name="start" step="900" required />
@@ -816,7 +837,7 @@
         </div>
         <ul class="guide-list">
           <li><strong>Horario semanal:</strong> cambia de semana con las flechas, usa «Hoy» para volver y alterna con «2 meses» para ver exámenes y sesiones de estudio.</li>
-          <li><strong>Crear bloques:</strong> elige clase, examen, actividad o estudio. Puedes marcar varios días a la vez; el bloque se crea en todos.</li>
+          <li><strong>Crear bloques:</strong> elige clase, examen, actividad o estudio. Puedes marcar varios días a la vez; el bloque se crea en todos. En «Se repite» elige «Todas las semanas» o «Solo esta semana» (la semana que estás viendo).</li>
           <li><strong>Eventos multidía:</strong> al editar un bloque de un evento en varios días aparece la opción de aplicar cambios o eliminar todos los días del evento.</li>
           <li><strong>Exámenes:</strong> indica la fecha y la app calcula cuándo y cuánto estudiar, con repaso final y límite diario configurable. Desde la ficha del examen puedes generar o regenerar su plan.</li>
           <li><strong>Móvil:</strong> toca un día en la tira semanal; mantén pulsado un bloque para duplicarlo, moverlo de día o eliminarlo.</li>

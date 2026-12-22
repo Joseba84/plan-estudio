@@ -129,6 +129,7 @@ export function blocksOverlap(a, b) {
 function normalizeBlockInput(input) {
   const type = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, input?.type) ? input.type : 'estudio';
   const isExam = type === 'examen';
+  const date = String(input?.date ?? '').trim();
   const optionalNumber = (value) =>
     value === null ||
     value === undefined ||
@@ -145,7 +146,9 @@ function normalizeBlockInput(input) {
     end: String(input?.end ?? ''),
     location: String(input?.location ?? '').trim().slice(0, 60),
     notes: String(input?.notes ?? '').trim().slice(0, 300),
-    date: isExam ? String(input?.date ?? '').trim() : '',
+    // Exams must have a valid date (checked below). Other blocks with a valid
+    // date happen only that day ("Solo esta semana"); otherwise they repeat weekly.
+    date: isExam || isValidDateISO(date) ? date : '',
     studyHours: isExam ? optionalNumber(input?.studyHours) : null,
     seriesId: typeof input?.seriesId === 'string' ? input.seriesId.trim().slice(0, 100) : '',
     reminderMinutes: optionalNumber(input?.reminderMinutes),
@@ -295,6 +298,13 @@ export function startOfMonthDate(date) {
 
 export function addMonthsDate(date, months) {
   return new Date(date.getFullYear(), date.getMonth() + months, 1);
+}
+
+// Date of `day` (1 = Monday … 7 = Sunday) in the Monday-to-Sunday week of `dateISO`.
+export function dateOfWeekday(dateISO, day) {
+  const date = parseLocalDate(dateISO);
+  if (!date) return '';
+  return toLocalDateISO(addDaysDate(startOfWeekDate(date), Number(day) - 1));
 }
 
 export function weekdayFromISO(dateISO) {
@@ -1132,8 +1142,8 @@ export function getUpcomingReminders(state, now = new Date(), horizonDays = 21) 
     if (!Number.isFinite(startMinutes)) continue;
 
     let eventDate = null;
-    const isDatedExam = block.type === 'examen' && isValidDateISO(block.date);
-    if (isDatedExam) {
+    const isDated = isDatedBlock(block);
+    if (isDated) {
       eventDate = parseLocalDate(block.date);
       if (!eventDate) continue;
       eventDate.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
@@ -1149,7 +1159,7 @@ export function getUpcomingReminders(state, now = new Date(), horizonDays = 21) 
     }
 
     let triggerAt = new Date(eventDate.getTime() - reminderMinutes * 60000);
-    if (!isDatedExam) {
+    if (!isDated) {
       while (eventDate.getTime() <= nowTime || triggerAt.getTime() <= nowTime) {
         eventDate.setDate(eventDate.getDate() + 7);
         triggerAt = new Date(eventDate.getTime() - reminderMinutes * 60000);

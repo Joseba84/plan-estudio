@@ -193,7 +193,8 @@ for (const width of [320, 360, 390, 412, 720]) {
     await openDialog(page, '.mobile-add-btn', '#blockDialog');
     await expectTouchTargets(page, 'nuevo bloque', [
       '#closeDialog', '.type-option input', '#fTitle', '#fSubject', '#fLocation', '#fDays input',
-      '#fStart', '#fEnd', '#fReminder', '#fNotes', '#saveBtn', '#cancelBtn',
+      '#fRepeatWeekly', '#fRepeatOnce', '#fStart', '#fEnd', '#fReminder', '#fNotes', '#saveBtn',
+      '#cancelBtn',
     ]);
     await closeDialog(page, '#cancelBtn', '#blockDialog');
 
@@ -580,5 +581,48 @@ test('omitir y restaurar con el teclado no dejan el foco en BODY', async ({ page
     await expect(page.locator('#restoreAutoBtn')).toBeHidden();
     await expect(page.locator(target)).toBeFocused();
     await expect(page.locator(target)).toBeVisible();
+  }
+});
+
+test('«Se repite»: radios con flechas, foco visible, descripción y axe con «Solo esta semana»', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await freshPage(page);
+  const ring = focusRing(page);
+
+  await page.locator('#addBtn').focus();
+  await page.keyboard.press('Enter');
+  await waitForBlockDialogFocus(page);
+  await page.locator('#fTitle').fill('Tutoría');
+  // Tab from the last day reaches the checked option of the group.
+  await page.locator('#fDays input[value="7"]').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#fRepeatWeekly')).toBeFocused();
+  await expect(page.locator('#fRepeatWeekly')).toBeChecked();
+  expect(await ring('#fRepeatWeekly + .type-option-body')).toBe(projectRing);
+  await page.keyboard.press('ArrowRight');
+  const once = page.getByRole('radio', { name: 'Solo esta semana' });
+  await expect(once).toBeFocused();
+  await expect(once).toBeChecked();
+  await expect(once).toHaveAccessibleDescription(
+    '«Solo esta semana» usa la semana que estás viendo (21 – 27 dic 2026).',
+  );
+  await expect(page.getByRole('group', { name: 'Se repite' })).toBeVisible();
+  expect(await ring('#fRepeatOnce + .type-option-body')).toBe(projectRing);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+
+  // The edit dialog of the one-off block, in both themes and sizes.
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const block = page.locator(width < 721 ? '.mobile-block' : '.block', { hasText: 'Tutoría' });
+      await block.click();
+      await page.waitForSelector('#blockDialog[open]');
+      await expect(page.locator('#fRepeatOnce')).toBeChecked();
+      await expectNoAxe(page, `${colorScheme} ${width}px bloque puntual`);
+      await page.locator('#cancelBtn').click();
+      await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    }
   }
 });

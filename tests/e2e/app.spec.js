@@ -889,3 +889,204 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   await expect(page.locator('.mobile-day-tab, .day-col').first()).toBeVisible();
   await context.setOffline(false);
 });
+
+/* ---------- Se repite: «Todas las semanas» / «Solo esta semana» ---------- */
+// The fixed clock puts the current week at 21–27 Dec 2026.
+
+async function createBlock(page, { title, type, days, repeat = 'weekly', start = '10:00', end = '11:00' }) {
+  await page.locator('#addBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  // "Todas las semanas" is the default, as before this option existed.
+  await expect(page.locator('#fRepeatWeekly')).toBeChecked();
+  await page.locator('#fTitle').fill(title);
+  await page.locator(`input[name="type"][value="${type}"]`).check();
+  await setFormDays(page, days);
+  await page.locator('#fStart').fill(start);
+  await page.locator('#fEnd').fill(end);
+  if (repeat === 'once') await page.getByRole('radio', { name: 'Solo esta semana' }).check();
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+}
+
+const blocksTitled = (page, title, dateISO = '') =>
+  page.locator(`${dateISO ? `.day-col[data-date="${dateISO}"] ` : ''}.block`, { hasText: title });
+
+async function savedBlocksTitled(page, title) {
+  return (await readActiveState(page)).blocks.filter((block) => block.title === title);
+}
+
+test('se repite «Solo esta semana»: clase, actividad y estudio solo en la semana vista, también tras recargar', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#nextPeriodBtn').click();
+  await expect(page.locator('#periodLabel')).toContainText('28 dic');
+  const items = [
+    { type: 'clase', title: 'Clase de refuerzo', day: 1, date: '2026-12-28' },
+    { type: 'actividad', title: 'Dentista', day: 3, date: '2026-12-30' },
+    { type: 'estudio', title: 'Repaso de Química', day: 5, date: '2027-01-01' },
+  ];
+  for (const item of items) {
+    await createBlock(page, { type: item.type, title: item.title, days: [item.day], repeat: 'once' });
+    await expect(blocksTitled(page, item.title, item.date)).toHaveCount(1);
+    const [saved] = await savedBlocksTitled(page, item.title);
+    expect(saved).toMatchObject({ type: item.type, day: item.day, date: item.date, seriesId: '' });
+  }
+
+  // Not in the previous week (21–27 dic) nor in the one after (4–10 ene).
+  await page.locator('#prevPeriodBtn').click();
+  for (const item of items) await expect(blocksTitled(page, item.title)).toHaveCount(0);
+  await page.locator('#nextPeriodBtn').click();
+  await page.locator('#nextPeriodBtn').click();
+  await expect(page.locator('#periodLabel')).toContainText('4 – 10 ene');
+  for (const item of items) await expect(blocksTitled(page, item.title)).toHaveCount(0);
+
+  // After reloading, still only in that week and the dialog shows the option.
+  await page.reload({ waitUntil: 'networkidle' });
+  for (const item of items) await expect(blocksTitled(page, item.title)).toHaveCount(0);
+  await page.locator('#nextPeriodBtn').click();
+  for (const item of items) await expect(blocksTitled(page, item.title, item.date)).toHaveCount(1);
+  await blocksTitled(page, 'Dentista').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#fRepeatOnce')).toBeChecked();
+  await expect(page.locator('#repeatHint')).toContainText('28 dic 2026 – 3 ene 2027');
+  await page.locator('#cancelBtn').click();
+});
+
+test('se repite «Todas las semanas» (por defecto): se repite cada semana; el examen no muestra la opción', async ({ page }) => {
+  await freshPage(page);
+  await createBlock(page, { type: 'actividad', title: 'Natación', days: [4] });
+  const [saved] = await savedBlocksTitled(page, 'Natación');
+  expect(saved).toMatchObject({ day: 4, date: '' });
+  await expect(blocksTitled(page, 'Natación', '2026-12-24')).toHaveCount(1);
+  await page.locator('#nextPeriodBtn').click();
+  await expect(blocksTitled(page, 'Natación', '2026-12-31')).toHaveCount(1);
+  await page.locator('#nextPeriodBtn').click();
+  await expect(blocksTitled(page, 'Natación', '2027-01-07')).toHaveCount(1);
+
+  // Exams keep their own date field instead of the repeat option.
+  await page.locator('#addBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#repeatField')).toBeVisible();
+  await page.locator('input[name="type"][value="examen"]').check();
+  await expect(page.locator('#repeatField')).toBeHidden();
+  await expect(page.locator('#fDate')).toBeVisible();
+  await page.locator('input[name="type"][value="estudio"]').check();
+  await expect(page.locator('#repeatField')).toBeVisible();
+  await page.locator('#cancelBtn').click();
+});
+
+test('se repite «Solo esta semana» en varios días: mismo grupo y edición conjunta', async ({ page }) => {
+  await freshPage(page);
+  await createBlock(page, { type: 'estudio', title: 'Estudio intensivo', days: [1, 3, 5], repeat: 'once' });
+  let group = await savedBlocksTitled(page, 'Estudio intensivo');
+  expect(group.map((block) => [block.day, block.date]).sort()).toEqual([
+    [1, '2026-12-21'],
+    [3, '2026-12-23'],
+    [5, '2026-12-25'],
+  ]);
+  const { seriesId } = group[0];
+  expect(seriesId).toBeTruthy();
+  expect(group.every((block) => block.seriesId === seriesId)).toBe(true);
+  await expect(blocksTitled(page, 'Estudio intensivo')).toHaveCount(3);
+
+  // "Aplicar a todos los días del evento" keeps the group and its dates.
+  await blocksTitled(page, 'Estudio intensivo', '2026-12-23').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#fRepeatOnce')).toBeChecked();
+  await expect(page.locator('#seriesOptionsHint')).toContainText('3 días');
+  await page.locator('#applySeriesCheckbox').check();
+  await page.locator('#fLocation').fill('Biblioteca');
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  group = await savedBlocksTitled(page, 'Estudio intensivo');
+  expect(group.map((block) => [block.day, block.date, block.location, block.seriesId]).sort()).toEqual([
+    [1, '2026-12-21', 'Biblioteca', seriesId],
+    [3, '2026-12-23', 'Biblioteca', seriesId],
+    [5, '2026-12-25', 'Biblioteca', seriesId],
+  ]);
+  await page.locator('#nextPeriodBtn').click();
+  await expect(blocksTitled(page, 'Estudio intensivo')).toHaveCount(0);
+});
+
+test('editar la repetición: de «Todas las semanas» a «Solo esta semana» y vuelta, con recarga', async ({ page }) => {
+  await freshPage(page);
+  // The weekly example class, opened from its occurrence in the next week.
+  await page.locator('#nextPeriodBtn').click();
+  await blocksTitled(page, 'Clase particular', '2026-12-28').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#fRepeatWeekly')).toBeChecked();
+  await expect(page.locator('#repeatHint')).toContainText('28 dic 2026 – 3 ene 2027');
+  await page.getByRole('radio', { name: 'Solo esta semana' }).check();
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  let [saved] = await savedBlocksTitled(page, 'Clase particular');
+  expect(saved).toMatchObject({ day: 1, date: '2026-12-28' });
+  await expect(blocksTitled(page, 'Clase particular', '2026-12-28')).toHaveCount(1);
+  await page.locator('#nextPeriodBtn').click();
+  await expect(blocksTitled(page, 'Clase particular')).toHaveCount(0);
+
+  // After reloading, the current week no longer has it; back to weekly.
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(blocksTitled(page, 'Clase particular')).toHaveCount(0);
+  await page.locator('#nextPeriodBtn').click();
+  await blocksTitled(page, 'Clase particular', '2026-12-28').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#fRepeatOnce')).toBeChecked();
+  await page.getByRole('radio', { name: 'Todas las semanas' }).check();
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  [saved] = await savedBlocksTitled(page, 'Clase particular');
+  expect(saved).toMatchObject({ day: 1, date: '' });
+  await page.locator('#prevPeriodBtn').click();
+  await expect(blocksTitled(page, 'Clase particular', '2026-12-21')).toHaveCount(1);
+  await page.locator('#nextPeriodBtn').click();
+  await page.locator('#nextPeriodBtn').click();
+  await expect(blocksTitled(page, 'Clase particular', '2027-01-04')).toHaveCount(1);
+});
+
+test('bloque de «Solo esta semana»: arrastrar, mover de día y duplicar conservan su semana', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1050 });
+  await freshPage(page);
+  await createBlock(page, { type: 'actividad', title: 'Mudanza', days: [2], repeat: 'once' });
+
+  // Desktop drag to Thursday of the same week.
+  const blockBox = await blocksTitled(page, 'Mudanza').boundingBox();
+  const colBox = await page.locator('.day-col[data-day="4"]').boundingBox();
+  const y = blockBox.y + blockBox.height / 2;
+  await page.mouse.move(blockBox.x + blockBox.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(colBox.x + colBox.width / 2, y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await savedBlocksTitled(page, 'Mudanza'))[0]?.date).toBe('2026-12-24');
+  expect((await savedBlocksTitled(page, 'Mudanza'))[0].day).toBe(4);
+
+  // Mobile action sheet: move to Saturday, then duplicate to Sunday. Clicks
+  // within 600 ms of a drag are ignored, so wait that out first.
+  await page.waitForTimeout(650);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.mobile-day-tab[data-mobile-date="2026-12-24"]').click();
+  const longPress = async () => {
+    const mobileBlock = page.locator('.mobile-block', { hasText: 'Mudanza' }).first();
+    await mobileBlock.scrollIntoViewIfNeeded();
+    const box = await mobileBlock.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+    await page.waitForSelector('#blockActionsDialog[open]');
+  };
+  await longPress();
+  await page.locator('[data-block-action="move"]').click();
+  await page.locator('[data-move-day="6"]').click();
+  await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+  expect((await savedBlocksTitled(page, 'Mudanza'))[0]).toMatchObject({ day: 6, date: '2026-12-26' });
+  await longPress();
+  await page.locator('[data-block-action="duplicate"]').click();
+  await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+  const [copy] = await savedBlocksTitled(page, 'Mudanza (copia)');
+  expect(copy).toMatchObject({ day: 7, date: '2026-12-27', seriesId: '' });
+
+  // Nothing leaks into the next week.
+  await page.setViewportSize({ width: 1280, height: 1050 });
+  await page.locator('#nextPeriodBtn').click();
+  await expect(blocksTitled(page, 'Mudanza')).toHaveCount(0);
+});

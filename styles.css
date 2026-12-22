@@ -2429,6 +2429,16 @@ svg.svg-sprite {
   --soft: var(--type-estudio-bg);
 }
 
+.repeat-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.type-option--repeat {
+  --accent: var(--primary);
+  --soft: var(--primary-soft);
+  text-align: center;
+}
+
 .type-option input {
   position: absolute;
   inset: 0;

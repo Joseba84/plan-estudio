@@ -9,6 +9,7 @@ import {
   buildStudyPlans,
   clone,
   countdownLabel,
+  dateOfWeekday,
   dayById,
   durationMinutes,
   formatDuration,
@@ -24,6 +25,7 @@ import {
   getStatsFromBlocks,
   getUpcomingReminders,
   getWeekDateISOs,
+  isDatedBlock,
   isTime,
   isValidDateISO,
   layoutBlocks,
@@ -179,6 +181,10 @@ const fTitle = $('#fTitle');
 const fSubject = $('#fSubject');
 const fDays = $('#fDays');
 const daysField = $('#daysField');
+const repeatField = $('#repeatField');
+const fRepeatWeekly = $('#fRepeatWeekly');
+const fRepeatOnce = $('#fRepeatOnce');
+const repeatHint = $('#repeatHint');
 const fStart = $('#fStart');
 const fEnd = $('#fEnd');
 const fDate = $('#fDate');
@@ -210,6 +216,8 @@ let editingId = null;
 let editingSeriesInfo = null;
 let editingBlockOriginal = null;
 let pendingAutoSuggestion = null;
+// A date inside the week that "Solo esta semana" places the block in.
+let repeatWeekDateISO = '';
 let pendingPlanSuggestion = null;
 let toastTimer = null;
 let pageStale = false; // A change awaits renderLive (see the plan button).
@@ -692,7 +700,8 @@ function renderBlock(block, range) {
   } else if (isAuto) {
     ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}, sugerencia automática; pulsa para fijarla o eliminarla.`;
   } else {
-    ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}. Pulsa para editar.`;
+    const onceNote = block.type !== 'examen' && isDatedBlock(block) ? ', solo esta semana' : '';
+    ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}${onceNote}. Pulsa para editar.`;
   }
 
   const occurrenceDate = block.occurrenceDate || block.date || '';
@@ -941,6 +950,7 @@ function renderMobileBlock(block) {
   const tags = [];
   if (isPlan) tags.push('Plan examen');
   else if (isAuto) tags.push('Auto');
+  const once = !isPlan && !isAuto && block.type !== 'examen' && isDatedBlock(block);
 
   const occurrenceDate = block.occurrenceDate || block.date || '';
   const planKey = isPlan
@@ -969,6 +979,7 @@ function renderMobileBlock(block) {
           <span class="mobile-block-title">${escapeHtml(block.title)}</span>
         </span>
         ${meta ? `<span class="mobile-block-meta">${escapeHtml(meta)}</span>` : ''}
+        ${once ? '<span class="sr-only">Solo esta semana</span>' : ''}
         ${tags.length > 0 ? `<span class="mobile-block-tags">${tags.map((tagLabel) => `<span class="mobile-block-tag">${escapeHtml(tagLabel)}</span>`).join('')}</span>` : ''}
       </span>
     </button>`;
@@ -1848,6 +1859,7 @@ function updateTypeUI(type) {
   const isExam = safeType === 'examen';
   examDateField.hidden = !isExam;
   daysField.hidden = isExam;
+  repeatField.hidden = isExam;
   seriesOptions.hidden = isExam || !editingSeriesInfo;
   fTitle.placeholder = TYPE_PLACEHOLDERS[safeType];
   typeHint.textContent = TYPE_HINTS[safeType];
@@ -1949,7 +1961,8 @@ function renderExamPlanField(exam, result = '') {
   examPlanBtn.textContent = plan ? 'Regenerar plan' : 'Generar plan';
 }
 
-function openBlockDialog({ mode = 'create', block = null, prefill = null } = {}) {
+// occurrenceDate: date of the clicked calendar occurrence of a weekly block.
+function openBlockDialog({ mode = 'create', block = null, prefill = null, occurrenceDate = '' } = {}) {
   clearFormError();
   blockForm.reset();
   editingId = mode === 'edit' && block ? block.id : null;
@@ -2002,6 +2015,16 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
     : 'clase';
 
   setFormValues(source);
+  // New blocks repeat weekly by default (a prefilled date is just the clicked
+  // day). Exams keep their own date field; other saved dated blocks are one-off.
+  const once = mode === 'edit' && type !== 'examen' && isDatedBlock(source);
+  fRepeatOnce.checked = once;
+  fRepeatWeekly.checked = !once;
+  repeatWeekDateISO =
+    [source.date, occurrenceDate].find(isValidDateISO) || toLocalDateISO(weekStart);
+  repeatHint.textContent = `«Solo esta semana» usa la semana que estás viendo (${formatWeekRange(
+    startOfWeekDate(parseLocalDate(repeatWeekDateISO)),
+  )}).`;
   renderExamPlanField(mode === 'edit' && block?.type === 'examen' ? block : null);
   const radio = typeOptions.querySelector(`input[name="type"][value="${type}"]`);
   if (radio) radio.checked = true;
@@ -2651,18 +2674,18 @@ function startBlockDrag(event, block, blockEl) {
     cleanup();
     if (!wasActive || !finalTarget) return;
     suppressClickUntil = Date.now() + 600;
-    const isDatedExam = block.type === 'examen' && isValidDateISO(block.date);
+    const isDated = isDatedBlock(block);
     const changed =
       Number(block.day) !== finalTarget.day ||
       block.start !== finalTarget.start ||
       block.end !== finalTarget.end ||
-      (isDatedExam && block.date !== finalTarget.dateISO);
+      (isDated && block.date !== finalTarget.dateISO);
     if (!changed) return;
     const before = { ...block };
     block.day = finalTarget.day;
     block.start = finalTarget.start;
     block.end = finalTarget.end;
-    if (isDatedExam) block.date = finalTarget.dateISO;
+    if (isDated) block.date = finalTarget.dateISO;
     if (block.seriesId) block.seriesId = '';
     state.skippedPlanSessions = pruneSkippedPlanSessions(state.skippedPlanSessions, before, block);
     persist();
@@ -2823,7 +2846,7 @@ function duplicateBlockToNextDay(block) {
     title: `${block.title} (copia)`.slice(0, 80),
     seriesId: '',
   };
-  if (block.type === 'examen' && isValidDateISO(block.date)) {
+  if (isDatedBlock(block)) {
     const nextDate = addDaysDate(parseLocalDate(block.date), 1);
     copy.date = toLocalDateISO(nextDate);
     copy.day = weekdayFromISO(copy.date);
@@ -2840,11 +2863,7 @@ function duplicateBlockToNextDay(block) {
 function moveBlockToDay(block, dayNumber) {
   if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 7) return;
   const before = { ...block };
-  if (block.type === 'examen' && isValidDateISO(block.date)) {
-    const examDate = parseLocalDate(block.date);
-    const monday = startOfWeekDate(examDate);
-    block.date = toLocalDateISO(addDaysDate(monday, dayNumber - 1));
-  }
+  if (isDatedBlock(block)) block.date = dateOfWeekday(block.date, dayNumber);
   block.day = dayNumber;
   if (block.seriesId) block.seriesId = '';
   state.skippedPlanSessions = pruneSkippedPlanSessions(state.skippedPlanSessions, before, block);
@@ -2990,7 +3009,9 @@ calendar.addEventListener('click', (event) => {
       return;
     }
     const block = state.blocks.find((item) => item.id === blockId);
-    if (block) openBlockDialog({ mode: 'edit', block });
+    if (block) {
+      openBlockDialog({ mode: 'edit', block, occurrenceDate: mobileBlock.dataset.date });
+    }
     return;
   }
 
@@ -3013,7 +3034,7 @@ calendar.addEventListener('click', (event) => {
     }
 
     const block = state.blocks.find((item) => item.id === blockId);
-    if (block) openBlockDialog({ mode: 'edit', block });
+    if (block) openBlockDialog({ mode: 'edit', block, occurrenceDate: blockEl.dataset.date });
     return;
   }
 
@@ -3420,6 +3441,13 @@ function saveBlockForm({ planButton = false } = {}) {
     extraDays = selectedDays.filter((day) => day !== primaryDay);
   }
 
+  // "Solo esta semana" stores each day's date in the referenced week, so the
+  // block only shows there; "Todas las semanas" keeps date '' (weekly routine).
+  const dateForDay = (day) => {
+    if (type === 'examen') return fDate.value;
+    return fRepeatOnce.checked ? dateOfWeekday(repeatWeekDateISO, day) : '';
+  };
+
   let targetSeriesId = '';
   if (type !== 'examen') {
     if (applyToSeries) {
@@ -3444,7 +3472,7 @@ function saveBlockForm({ planButton = false } = {}) {
     end: fEnd.value,
     location: fLocation.value,
     notes: fNotes.value,
-    date: type === 'examen' ? fDate.value : '',
+    date: dateForDay(primaryDay),
     studyHours: type === 'examen' ? fStudyHours.value : '',
     seriesId: targetSeriesId,
     reminderMinutes: fReminder.value,
@@ -3496,7 +3524,7 @@ function saveBlockForm({ planButton = false } = {}) {
     );
     for (const day of selectedDays) {
       const existing = existingByDay.get(day);
-      const updatedData = { ...savedBlock, day, seriesId };
+      const updatedData = { ...savedBlock, day, date: dateForDay(day), seriesId };
       if (existing) {
         const index = state.blocks.findIndex((block) => block.id === existing.id);
         if (index !== -1) {
@@ -3512,12 +3540,12 @@ function saveBlockForm({ planButton = false } = {}) {
       state.blocks[index] = { id: editingId, ...savedBlock };
     }
     for (const day of extraDays) {
-      state.blocks.push({ id: createId(), ...savedBlock, day });
+      state.blocks.push({ id: createId(), ...savedBlock, day, date: dateForDay(day) });
     }
   } else {
     state.blocks.push({ id: createId(), ...savedBlock });
     for (const day of extraDays) {
-      state.blocks.push({ id: createId(), ...savedBlock, day });
+      state.blocks.push({ id: createId(), ...savedBlock, day, date: dateForDay(day) });
     }
   }
 

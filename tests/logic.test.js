@@ -10,6 +10,7 @@ import {
   buildStudyPlans,
   clone,
   countdownLabel,
+  dateOfWeekday,
   daysUntil,
   durationMinutes,
   estimateStudyHours,
@@ -92,7 +93,7 @@ test('validateBlock accepts a valid block and normalizes fields', () => {
     end: '17:30',
     location: 'Academia',
     notes: 'Traer ejercicios',
-    date: '',
+    date: '2027-01-10',
     studyHours: null,
     seriesId: '',
     reminderMinutes: null,
@@ -451,6 +452,97 @@ test('dated exams only affect their own date and reduce auto study that day', ()
       .map((block) => [block.start, block.end]),
     [['16:00', '18:00']],
   );
+});
+
+function oneOffActivity(overrides = {}) {
+  return {
+    id: 'puntual',
+    title: 'Tutoría',
+    type: 'actividad',
+    subject: '',
+    day: 3,
+    start: '16:00',
+    end: '17:30',
+    location: '',
+    notes: '',
+    date: '2026-12-23',
+    ...overrides,
+  };
+}
+
+test('validateBlock keeps a valid date on one-off blocks and drops invalid ones', () => {
+  const oneOff = validateBlock(oneOffActivity());
+  assert.equal(oneOff.ok, true);
+  assert.equal(oneOff.block.date, '2026-12-23');
+  for (const date of ['', 'basura', '2026-02-30', undefined]) {
+    const weekly = validateBlock(oneOffActivity({ date }));
+    assert.equal(weekly.ok, true, `fecha ${date}`);
+    assert.equal(weekly.block.date, '');
+  }
+  // Exams still require a valid date.
+  assert.equal(validateBlock(oneOffActivity({ type: 'examen', date: '2026-02-30' })).field, 'date');
+});
+
+test('dateOfWeekday returns the weekday date inside the Monday-to-Sunday week', () => {
+  assert.equal(dateOfWeekday('2026-12-22', 1), '2026-12-21');
+  assert.equal(dateOfWeekday('2026-12-22', 3), '2026-12-23');
+  assert.equal(dateOfWeekday('2026-12-22', 7), '2026-12-27');
+  assert.equal(dateOfWeekday('2027-01-03', 1), '2026-12-28');
+  assert.equal(dateOfWeekday('2026-12-28', 5), '2027-01-01');
+  assert.equal(dateOfWeekday('basura', 1), '');
+});
+
+test('one-off blocks only appear on their date while weekly blocks repeat', () => {
+  const state = baseState({
+    blocks: [
+      oneOffActivity(),
+      oneOffActivity({ id: 'semanal', title: 'Clase semanal', type: 'clase', date: '', start: '09:00', end: '10:00' }),
+    ],
+  });
+  const idsOn = (dateISO) => getBlocksForDate(state, dateISO).map((block) => block.id).sort();
+  assert.deepEqual(idsOn('2026-12-23'), ['puntual', 'semanal']);
+  assert.deepEqual(idsOn('2026-12-16'), ['semanal']);
+  assert.deepEqual(idsOn('2026-12-30'), ['semanal']);
+  assert.deepEqual(getRecurringBlocks(state).map((block) => block.id), ['semanal']);
+  // The one-off activity only takes that Wednesday's free time.
+  assert.deepEqual(generateAutoBlocksForDate(state, '2026-12-23'), []);
+  assert.deepEqual(
+    generateAutoBlocksForDate(state, '2026-12-30').map((block) => [block.start, block.end]),
+    [['16:00', '18:00']],
+  );
+});
+
+test('normalizeState keeps one-off dates and the shared seriesId of multi-day one-offs', () => {
+  const restored = normalizeState({
+    blocks: [
+      oneOffActivity({ id: 'a', seriesId: 'series-x' }),
+      oneOffActivity({ id: 'b', day: 5, date: '2026-12-25', seriesId: 'series-x' }),
+    ],
+  });
+  assert.deepEqual(
+    restored.blocks.map((block) => [block.id, block.day, block.date, block.seriesId]),
+    [
+      ['a', 3, '2026-12-23', 'series-x'],
+      ['b', 5, '2026-12-25', 'series-x'],
+    ],
+  );
+});
+
+test('one-off blocks remind once and never roll over to the next week', () => {
+  const now = new Date(2026, 11, 22, 9, 0); // martes 22 dic 09:00
+  const state = baseState({
+    blocks: [
+      oneOffActivity({ reminderMinutes: 15 }),
+      oneOffActivity({ id: 'pasado', day: 1, date: '2026-12-21', reminderMinutes: 15 }),
+    ],
+  });
+  const reminders = getUpcomingReminders(state, now);
+  assert.deepEqual(
+    reminders.map((reminder) => [reminder.blockId, reminder.triggerAt.getTime()]),
+    [['puntual', new Date(2026, 11, 23, 15, 45).getTime()]],
+  );
+  // Once its date has passed, it is not moved to the following week.
+  assert.deepEqual(getUpcomingReminders(state, new Date(2026, 11, 23, 18, 0)), []);
 });
 
 test('buildStudyPlans schedules study sessions in free slots before an exam', () => {
