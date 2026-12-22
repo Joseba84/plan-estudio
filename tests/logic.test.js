@@ -158,6 +158,29 @@ test('partial free gaps are only reserved when they are at least 45 minutes', ()
   ]), [{ day: 1, start: '16:00', end: '18:00', minutes: 120 }]);
 });
 
+test('activities such as training block time and reduce auto study gaps', () => {
+  const state = baseState();
+  const training = {
+    id: 'entrenamiento',
+    title: 'Entrenamiento',
+    type: 'actividad',
+    subject: '',
+    day: 2,
+    start: '16:00',
+    end: '17:30',
+    location: 'Gimnasio',
+    notes: '',
+    date: '',
+  };
+  state.blocks.push(training);
+  const auto = generateAutoBlocks(state);
+  assert.equal(auto.some((block) => block.day === 2), false);
+  assert.equal(auto.length, 5); // miércoles a domingo; lunes y martes quedan ocupados
+  for (const block of auto) {
+    if (block.day === training.day) assert.equal(blocksOverlap(block, training), false);
+  }
+});
+
 test('auto study respects disabled flag, selected days and invalid ranges', () => {
   assert.deepEqual(generateAutoBlocks(baseState({ autoStudy: { enabled: false } })), []);
   assert.deepEqual(

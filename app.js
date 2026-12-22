@@ -37,8 +37,16 @@ const TYPE_ICONS = {
 const TYPE_PLACEHOLDERS = {
   clase: 'Ej. Clase particular',
   examen: 'Ej. Examen de Física',
-  actividad: 'Ej. Entrega de problemas',
+  actividad: 'Ej. Entrenamiento',
   estudio: 'Ej. Repasar tema 3',
+};
+
+const TYPE_HINTS = {
+  clase: 'Clases y clases particulares con horario fijo.',
+  examen: 'Exámenes; puedes añadir la fecha para ver la cuenta atrás.',
+  actividad:
+    'Eventos que no son de estudio (entrenamiento, gimnasio, recados…). Ocupan tiempo y te ayudan a ver tu disponibilidad real.',
+  estudio: 'Sesiones de estudio o repaso que quieres reservar.',
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -65,6 +73,7 @@ const blockForm = $('#blockForm');
 const dialogEyebrow = $('#dialogEyebrow');
 const dialogTitle = $('#dialogTitle');
 const typeOptions = $('#typeOptions');
+const typeHint = $('#typeHint');
 const fTitle = $('#fTitle');
 const fSubject = $('#fSubject');
 const fDay = $('#fDay');
@@ -412,6 +421,7 @@ function updateTypeUI(type) {
   const safeType = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, type) ? type : 'clase';
   examDateField.hidden = safeType !== 'examen';
   fTitle.placeholder = TYPE_PLACEHOLDERS[safeType];
+  typeHint.textContent = TYPE_HINTS[safeType];
 }
 
 function clearFormError() {

@@ -7,8 +7,8 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 ## Qué incluye
 
 - **Horario semanal de lunes a domingo** con cuadrícula horaria (08:00–21:00 por defecto; se amplía automáticamente si añades bloques antes o después).
-- **Bloques editables** de cuatro tipos: clase, examen, actividad y estudio. Haz clic en cualquier hueco para crear uno, o en un bloque para editarlo o eliminarlo.
-- **Reserva automática de huecos libres:** elige materia (por ejemplo, Física), días y franja horaria. La app rellena con «Estudiar Física» los huecos libres de al menos 45 minutos. Si un día tienes clase particular, ese hueco no se reserva.
+- **Bloques editables** de cuatro tipos: clase, examen, actividad y estudio. Las **actividades** son eventos que no son de estudio (por ejemplo, entrenamiento, gimnasio o recados): ocupan horario y quedan visibles para conocer tu tiempo disponible real. Haz clic en cualquier hueco para crear uno, o en un bloque para editarlo o eliminarlo.
+- **Reserva automática de huecos libres:** elige materia (por ejemplo, Física), días y franja horaria. La app rellena con «Estudiar Física» los huecos libres de al menos 45 minutos, teniendo en cuenta todas las clases, exámenes y actividades (incluidos entrenamientos). Si un día tienes clase particular o entrenamiento, ese hueco no se reserva.
 - **Exámenes con fecha opcional** y cuenta atrás («Hoy», «Mañana», «En 8 días»…).
 - **Persistencia básica en el navegador:** los bloques, exámenes y ajustes se guardan automáticamente en `localStorage` y siguen ahí al recargar o cerrar la página.
 - **Diseño responsive**, impresión del horario y opción de restablecer el plan de ejemplo.
