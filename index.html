@@ -419,17 +419,50 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Día</span>
-            <select id="fDay" name="day">
-              <option value="1">Lunes</option>
-              <option value="2">Martes</option>
-              <option value="3">Miércoles</option>
-              <option value="4">Jueves</option>
-              <option value="5">Viernes</option>
-              <option value="6">Sábado</option>
-              <option value="7">Domingo</option>
-            </select>
+            <span class="field-label">Lugar / aula <small>opcional</small></span>
+            <input
+              type="text"
+              id="fLocation"
+              name="location"
+              maxlength="60"
+              autocomplete="off"
+              placeholder="Ej. Aula 2B, Academia…"
+            />
           </label>
+
+          <div class="field span-2" id="daysField">
+            <span class="field-label">Días <small>puedes elegir varios</small></span>
+            <div class="day-checks day-checks--form" id="fDays" role="group" aria-label="Días del bloque">
+              <label class="day-check" title="Lunes">
+                <input type="checkbox" value="1" aria-label="Lunes" />
+                <span aria-hidden="true">Lun</span>
+              </label>
+              <label class="day-check" title="Martes">
+                <input type="checkbox" value="2" aria-label="Martes" />
+                <span aria-hidden="true">Mar</span>
+              </label>
+              <label class="day-check" title="Miércoles">
+                <input type="checkbox" value="3" aria-label="Miércoles" />
+                <span aria-hidden="true">Mié</span>
+              </label>
+              <label class="day-check" title="Jueves">
+                <input type="checkbox" value="4" aria-label="Jueves" />
+                <span aria-hidden="true">Jue</span>
+              </label>
+              <label class="day-check" title="Viernes">
+                <input type="checkbox" value="5" aria-label="Viernes" />
+                <span aria-hidden="true">Vie</span>
+              </label>
+              <label class="day-check" title="Sábado">
+                <input type="checkbox" value="6" aria-label="Sábado" />
+                <span aria-hidden="true">Sáb</span>
+              </label>
+              <label class="day-check" title="Domingo">
+                <input type="checkbox" value="7" aria-label="Domingo" />
+                <span aria-hidden="true">Dom</span>
+              </label>
+            </div>
+          </div>
 
           <label class="field">
             <span class="field-label">Inicio</span>
@@ -460,18 +493,6 @@
               />
             </label>
           </div>
-
-          <label class="field span-2">
-            <span class="field-label">Lugar / aula <small>opcional</small></span>
-            <input
-              type="text"
-              id="fLocation"
-              name="location"
-              maxlength="60"
-              autocomplete="off"
-              placeholder="Ej. Aula 2B, Academia…"
-            />
-          </label>
 
           <label class="field span-2">
             <span class="field-label">Notas <small>opcional</small></span>

@@ -1277,6 +1277,30 @@ svg.svg-sprite {
   cursor: not-allowed;
 }
 
+.day-checks--form {
+  gap: 6px;
+}
+
+.day-checks--form .day-check span {
+  height: 40px;
+  font-size: 12px;
+}
+
+.day-checks--form .day-check input:checked + span {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fffdf9;
+}
+
+.day-checks--form .day-check input:focus-visible + span {
+  outline: 3px solid rgba(47, 91, 79, 0.26);
+  outline-offset: 1px;
+}
+
+.day-checks--form.is-invalid .day-check span {
+  border-color: var(--danger);
+}
+
 .time-row {
   display: flex;
   align-items: flex-end;

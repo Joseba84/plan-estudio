@@ -124,7 +124,8 @@ const typeOptions = $('#typeOptions');
 const typeHint = $('#typeHint');
 const fTitle = $('#fTitle');
 const fSubject = $('#fSubject');
-const fDay = $('#fDay');
+const fDays = $('#fDays');
+const daysField = $('#daysField');
 const fStart = $('#fStart');
 const fEnd = $('#fEnd');
 const fDate = $('#fDate');
@@ -1175,9 +1176,25 @@ function goToWeekOfDate(dateISO) {
 
 /* ---------- Dialog ---------- */
 
+function getSelectedFormDays() {
+  return [...fDays.querySelectorAll('input[type="checkbox"]:checked')]
+    .map((input) => Number(input.value))
+    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
+    .sort((a, b) => a - b);
+}
+
+function setSelectedFormDays(days) {
+  const selected = new Set((Array.isArray(days) ? days : [days]).map(Number));
+  fDays.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+    input.checked = selected.has(Number(input.value));
+  });
+}
+
 function updateTypeUI(type) {
   const safeType = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, type) ? type : 'clase';
-  examDateField.hidden = safeType !== 'examen';
+  const isExam = safeType === 'examen';
+  examDateField.hidden = !isExam;
+  daysField.hidden = isExam;
   fTitle.placeholder = TYPE_PLACEHOLDERS[safeType];
   typeHint.textContent = TYPE_HINTS[safeType];
 }
@@ -1188,14 +1205,20 @@ function clearFormError() {
   blockForm.querySelectorAll('[aria-invalid="true"]').forEach((element) => {
     element.removeAttribute('aria-invalid');
   });
+  fDays.classList.remove('is-invalid');
 }
 
 function showFormError(message, field) {
   formError.textContent = message;
   formError.hidden = false;
+  if (field === 'days' || field === 'day') {
+    fDays.classList.add('is-invalid');
+    const firstDayInput = fDays.querySelector('input[type="checkbox"]');
+    if (firstDayInput) firstDayInput.focus();
+    return;
+  }
   const fieldMap = {
     title: fTitle,
-    day: fDay,
     start: fStart,
     end: fEnd,
     date: fDate,
@@ -1212,7 +1235,9 @@ function setFormValues(source) {
   fTitle.value = source.title || '';
   fSubject.value = source.subject || '';
   const dayValue = Number(source.day);
-  fDay.value = String(dayValue >= 1 && dayValue <= 7 ? dayValue : 1);
+  setSelectedFormDays([
+    Number.isInteger(dayValue) && dayValue >= 1 && dayValue <= 7 ? dayValue : 1,
+  ]);
   fStart.value = isTime(source.start) ? source.start : '16:00';
   fEnd.value = isTime(source.end) ? source.end : '17:00';
   fDate.value = isValidDateISO(source.date) ? source.date : '';
@@ -1690,7 +1715,7 @@ typeOptions.addEventListener('change', (event) => {
 
 function syncDateToDay() {
   if (isValidDateISO(fDate.value)) {
-    fDay.value = String(weekdayFromISO(fDate.value));
+    setSelectedFormDays([weekdayFromISO(fDate.value)]);
   }
 }
 
@@ -1713,16 +1738,38 @@ blockForm.addEventListener('submit', (event) => {
     return;
   }
 
-  const dayValue =
-    type === 'examen' && isValidDateISO(fDate.value)
-      ? weekdayFromISO(fDate.value)
-      : Number(fDay.value);
+  let selectedDays;
+  if (type === 'examen') {
+    selectedDays = [weekdayFromISO(fDate.value)];
+  } else {
+    selectedDays = getSelectedFormDays();
+    if (selectedDays.length === 0) {
+      showFormError('Selecciona al menos un día.', 'days');
+      return;
+    }
+  }
+
+  const wasEditing = Boolean(editingId);
+  const originalBlock = wasEditing
+    ? state.blocks.find((block) => block.id === editingId)
+    : null;
+  let primaryDay = selectedDays[0];
+  let extraDays = selectedDays.slice(1);
+
+  if (
+    originalBlock &&
+    selectedDays.includes(Number(originalBlock.day)) &&
+    type !== 'examen'
+  ) {
+    primaryDay = Number(originalBlock.day);
+    extraDays = selectedDays.filter((day) => day !== primaryDay);
+  }
 
   const result = validateBlock({
     title: fTitle.value,
     type,
     subject: fSubject.value,
-    day: dayValue,
+    day: primaryDay,
     start: fStart.value,
     end: fEnd.value,
     location: fLocation.value,
@@ -1737,7 +1784,6 @@ blockForm.addEventListener('submit', (event) => {
   }
 
   const savedBlock = result.block;
-  const wasEditing = Boolean(editingId);
 
   if (wasEditing) {
     const index = state.blocks.findIndex((block) => block.id === editingId);
@@ -1746,6 +1792,10 @@ blockForm.addEventListener('submit', (event) => {
     }
   } else {
     state.blocks.push({ id: createId(), ...savedBlock });
+  }
+
+  for (const day of extraDays) {
+    state.blocks.push({ id: createId(), ...savedBlock, day });
   }
 
   persist();
@@ -1759,13 +1809,18 @@ blockForm.addEventListener('submit', (event) => {
   }
 
   renderLive();
-  showToast(
-    wasEditing
-      ? 'Bloque actualizado'
-      : savedBlock.type === 'examen'
-        ? 'Examen añadido'
-        : 'Bloque añadido',
-  );
+
+  let toastMessage;
+  if (savedBlock.type === 'examen') {
+    toastMessage = wasEditing ? 'Examen actualizado' : 'Examen añadido';
+  } else if (selectedDays.length > 1) {
+    toastMessage = wasEditing
+      ? `Bloque guardado en ${selectedDays.length} días`
+      : `Bloque añadido a ${selectedDays.length} días`;
+  } else {
+    toastMessage = wasEditing ? 'Bloque actualizado' : 'Bloque añadido';
+  }
+  showToast(toastMessage);
 });
 
 deleteBlockBtn.addEventListener('click', () => {
