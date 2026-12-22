@@ -16,7 +16,7 @@ function futureWeekdayISO(targetJsDay, minDays = 5) {
 }
 
 async function freshPage(page) {
-  await page.goto('/');
+  await page.goto('./');
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
 }
@@ -177,7 +177,7 @@ test('recordatorios locales programados con notificación', async ({ page, conte
       };
     }
   });
-  await page.goto('/');
+  await page.goto('./');
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('#notificationBtn')).toContainText('Avisos activados');
@@ -439,7 +439,7 @@ test('compartir enlace e importar como perfil nuevo', async ({ page, browser }) 
 });
 
 test('PWA: service worker, caché y recarga sin conexión', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('./');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
