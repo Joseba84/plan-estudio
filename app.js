@@ -3408,13 +3408,15 @@ blockForm.addEventListener('input', () => {
   if (!formError.hidden) clearFormError();
 });
 
-// A field focused with Tab must not stay hidden behind the sticky actions
-// (Chromium ignores scroll-padding when scrolling to the focused element).
-blockForm.addEventListener('focusin', (event) => {
-  if (event.target.closest('.modal-actions')) return;
-  const covered =
-    event.target.getBoundingClientRect().bottom - modalActions.getBoundingClientRect().top;
+// Scrolls the block dialog so `element` is not hidden behind the sticky
+// actions (Chromium ignores scroll-padding when scrolling to the focused element).
+function keepClearOfActions(element) {
+  const covered = element.getBoundingClientRect().bottom - modalActions.getBoundingClientRect().top;
   if (covered > 0) blockDialog.scrollTop += covered + 8;
+}
+
+blockForm.addEventListener('focusin', (event) => {
+  if (!event.target.closest('.modal-actions')) keepClearOfActions(event.target);
 });
 
 // planButton: the exam card's "Generar/Regenerar plan" button. It saves the
@@ -3596,6 +3598,8 @@ function saveBlockForm({ planButton = false } = {}) {
       { id: editingId },
       regenerating ? 'Plan de estudio regenerado' : 'Plan de estudio generado',
     );
+    // The longer status must stay readable above the sticky actions.
+    keepClearOfActions(examPlanStatus.closest('.exam-plan'));
     return;
   }
   closeBlockDialog();
