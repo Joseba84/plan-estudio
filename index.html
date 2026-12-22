@@ -286,8 +286,8 @@
             </div>
           </div>
 
-          <p class="mobile-scroll-hint" aria-hidden="true">
-            <span id="mobileScrollHintText">Desliza el horario para ver todos los días</span>
+          <p class="mobile-scroll-hint" id="mobileScrollHint" aria-hidden="true" hidden>
+            <span>Desliza para ver el domingo</span>
             <span>→</span>
           </p>
 
@@ -628,6 +628,7 @@
           <div class="series-options span-2" id="seriesOptions" hidden>
             <label class="series-check">
               <input type="checkbox" id="applySeriesCheckbox" />
+              <span class="series-check-box" aria-hidden="true"></span>
               <span>
                 <strong>Aplicar a todos los días del evento</strong>
                 <small id="seriesOptionsHint"></small>

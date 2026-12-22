@@ -153,11 +153,39 @@ for (const width of [320, 360, 390, 412, 720]) {
     await expectTouchTargets(page, 'filtros activos', ['#clearFiltersBtn']);
     await page.locator('#clearFiltersBtn').click();
 
+    // Omitting a suggestion and a plan session shows their «Restaurar» buttons.
+    await openDialog(page, '.mobile-block--auto', '#blockDialog');
+    await closeDialog(page, '#deleteBlockBtn', '#blockDialog');
+    await page.locator('.plan-session-omit').first().click();
+    await expectTouchTargets(page, 'restaurar', ['#restoreAutoBtn', '.plan-restore-btn']);
+
     await page.locator('#viewMonthsBtn').click();
     await expectTouchTargets(page, '2 meses', ['.month-day']);
     // The two-month range wraps instead of being clipped.
     const label = await page.locator('#periodLabel').evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(label, 'etiqueta del periodo recortada').toBeLessThanOrEqual(0);
+    // Below 360 px the 7 × 44 px grid scrolls inside the calendar: hint it and
+    // keep the month title in view; wider screens fit it and show no hint.
+    const scroller = page.locator('.calendar-scroll');
+    const scrolls = await scroller.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(scrolls, 'scroll interno de 2 meses').toBe(width < 360);
+    if (scrolls) {
+      await expect(page.locator('#mobileScrollHint')).toBeVisible();
+      await expect(page.locator('#mobileScrollHint')).toContainText('Desliza para ver el domingo');
+      await expect(scroller).toHaveAttribute('aria-label', /desplázate horizontalmente/);
+      await scroller.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      const titleClipped = await page.locator('.month-title').first().evaluate(
+        (title) =>
+          title.getBoundingClientRect().left <
+          title.closest('.calendar-scroll').getBoundingClientRect().left,
+      );
+      expect(titleClipped, 'título del mes recortado').toBe(false);
+    } else {
+      await expect(page.locator('#mobileScrollHint')).toBeHidden();
+      await expect(scroller).not.toHaveAttribute('aria-label', /desplázate/);
+    }
     await page.locator('#viewWeekBtn').click();
 
     await openDialog(page, '.mobile-add-btn', '#blockDialog');
@@ -172,6 +200,15 @@ for (const width of [320, 360, 390, 412, 720]) {
       '#fDate', '#fStudyHours', '#fStudyWindowStart', '#fStudyWindowEnd', '#fMaxDaily',
       '#deleteBlockBtn',
     ]);
+    await closeDialog(page, '#cancelBtn', '#blockDialog');
+
+    // Editing a multi-day event offers «Aplicar a todos los días del evento».
+    await openDialog(page, '.mobile-add-btn', '#blockDialog');
+    await page.locator('#fTitle').fill('Entrenamiento');
+    await page.locator('#fDays input[value="6"]').check();
+    await closeDialog(page, '#saveBtn', '#blockDialog');
+    await openDialog(page, '.mobile-block:has-text("Entrenamiento")', '#blockDialog');
+    await expectTouchTargets(page, 'evento de varios días', ['#applySeriesCheckbox', '.series-check']);
     await closeDialog(page, '#cancelBtn', '#blockDialog');
 
     await page.locator('.plan-session-btn').first().click();
@@ -400,4 +437,32 @@ test('campos, filtros y enlace de salto usan el anillo de foco opaco del proyect
     await page.locator(selector).focus();
     expect(await ring(selector), selector).toBe(projectRing);
   }
+});
+
+test('campos de hora: sus tres paradas de Tab mantienen el anillo del proyecto', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+  const focusState = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      const style = getComputedStyle(el);
+      return { id: el.id, ring: `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}` };
+    });
+  const expectRingOnTimeStops = async (id, nextId) => {
+    await page.locator(`#${id}`).focus();
+    // Hours, minutes and the clock button inside the input.
+    for (let stop = 1; stop <= 3; stop += 1) {
+      expect(await focusState(), `#${id}, parada ${stop}`).toEqual({ id, ring: '3px solid rgb(47, 91, 79)' });
+      await page.keyboard.press('Tab');
+    }
+    await expect(page.locator(`#${nextId}`)).toBeFocused();
+  };
+
+  await page.keyboard.press('Tab');
+  await expectRingOnTimeStops('autoStart', 'autoEnd');
+
+  await page.locator('#addBtn').focus();
+  await page.keyboard.press('Enter');
+  await waitForBlockDialogFocus(page);
+  await expectRingOnTimeStops('fStart', 'fEnd');
 });

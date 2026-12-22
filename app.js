@@ -111,7 +111,7 @@ const nextPeriodBtn = $('#nextPeriodBtn');
 const todayBtn = $('#todayBtn');
 const periodLabel = $('#periodLabel');
 const plannerHintText = $('#plannerHintText');
-const mobileScrollHintText = $('#mobileScrollHintText');
+const mobileScrollHint = $('#mobileScrollHint');
 
 const autoEnabled = $('#autoEnabled');
 const autoBody = $('#autoBody');
@@ -343,7 +343,9 @@ function formatMonthYear(date) {
 }
 
 function formatTwoMonthRange(startDate) {
-  return `${formatMonthYear(startDate)} – ${formatMonthYear(addMonthsDate(startDate, 1))}`;
+  // Non-breaking spaces keep «mes año» together when the range wraps on phones.
+  const label = (date) => formatMonthYear(date).replace(' ', '\u00a0');
+  return `${label(startDate)} – ${label(addMonthsDate(startDate, 1))}`;
 }
 
 function showToast(message) {
@@ -606,7 +608,6 @@ function renderPeriodControls() {
     plannerHintText.textContent = isMobileLayout()
       ? 'Elige un día en la tira superior y toca un bloque para editarlo. Mantén pulsado un bloque para duplicarlo, moverlo de día o borrarlo.'
       : 'Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Arrastra un bloque para moverlo de día u hora, o usa su borde inferior para cambiar la duración. Los bloques punteados son sugerencias.';
-    mobileScrollHintText.textContent = 'Desliza el horario para ver todos los días';
     calendarScroll.setAttribute(
       'aria-label',
       'Calendario semanal, desplázate horizontalmente si es necesario',
@@ -615,12 +616,24 @@ function renderPeriodControls() {
     periodLabel.textContent = formatTwoMonthRange(twoMonthStart);
     plannerHintText.textContent =
       'Vista de dos meses: consulta los exámenes y las sesiones de estudio planificadas. Haz clic en un día o en una sesión para abrir su semana.';
-    mobileScrollHintText.textContent = 'Desliza el calendario para ver el mes completo';
-    calendarScroll.setAttribute(
-      'aria-label',
-      'Calendario de dos meses; haz clic en un día para abrir su semana',
-    );
   }
+}
+
+// On narrow phones the two-month grid (7 × 44 px) scrolls sideways: say so
+// visibly and in the region's name, only while it actually overflows.
+function syncMonthsScrollHint() {
+  const scrolls =
+    viewMode === 'twoMonths' &&
+    isMobileLayout() &&
+    calendarScroll.scrollWidth > calendarScroll.clientWidth;
+  mobileScrollHint.hidden = !scrolls;
+  if (viewMode !== 'twoMonths') return;
+  calendarScroll.setAttribute(
+    'aria-label',
+    scrolls
+      ? 'Calendario de dos meses; desplázate horizontalmente para ver el domingo y haz clic en un día para abrir su semana'
+      : 'Calendario de dos meses; haz clic en un día para abrir su semana',
+  );
 }
 
 function renderBlock(block, range) {
@@ -1501,6 +1514,7 @@ function renderLive() {
   const focused = calendar.contains(document.activeElement) ? document.activeElement : null;
   renderPeriodControls();
   renderCalendar(ctx);
+  syncMonthsScrollHint();
   if (focused) restoreCalendarFocus(focused.dataset.blockId);
   renderStats(ctx);
   renderExams();
@@ -1964,10 +1978,9 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
   }
 
   if (!blockDialog.open) blockDialog.showModal();
-  window.requestAnimationFrame(() => {
-    fTitle.focus();
-    if (mode === 'edit') fTitle.select();
-  });
+  // Synchronous, so nothing typed right after opening can land in another field.
+  fTitle.focus();
+  if (mode === 'edit') fTitle.select();
 }
 
 function closeBlockDialog() {
@@ -3815,6 +3828,10 @@ window.addEventListener('storage', (event) => {
 const mobileLayoutQuery = window.matchMedia('(max-width: 720px)');
 if (typeof mobileLayoutQuery.addEventListener === 'function') {
   mobileLayoutQuery.addEventListener('change', () => renderLive());
+}
+// Rotating or resizing a phone can add or remove the two-month overflow.
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(syncMonthsScrollHint).observe(calendarScroll);
 }
 
 /* ---------- PWA install ---------- */

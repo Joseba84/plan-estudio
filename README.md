@@ -64,7 +64,7 @@ Las pruebas unitarias de la lógica usan el runner de Node:
 npm test
 ```
 
-Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize, compartir y accesibilidad: axe-core en claro/oscuro a 360, 390, 768 y 1280 px con diálogos, todos los controles interactivos de al menos 44×44 px a 320, 360, 390, 412 y 720 px y navegación por teclado) usan Playwright y `@axe-core/playwright`. Fijan el reloj (martes 22/12/2026, 09:00) y la zona horaria (`Europe/Madrid`), así que el resultado no depende de la fecha ni la hora reales:
+Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize, compartir y accesibilidad: axe-core en claro/oscuro a 360, 390, 768 y 1280 px con diálogos, todos los controles interactivos de al menos 44×44 px a 320, 360, 390, 412 y 720 px, también al restaurar sugerencias o sesiones y al editar un evento de varios días, y navegación por teclado) usan Playwright y `@axe-core/playwright`. Fijan el reloj (martes 22/12/2026, 09:00) y la zona horaria (`Europe/Madrid`), así que el resultado no depende de la fecha ni la hora reales:
 
 ```bash
 npm install
@@ -73,6 +73,8 @@ npm run test:e2e
 # También contra la web publicada:
 BASE_URL=https://joseba84.github.io/plan-estudio/ npm run test:e2e
 ```
+
+Si el puerto 4173 ya está ocupado (por ejemplo, por otra copia del repositorio), Playwright reutiliza ese servidor; en ese caso sirve esta copia en otro puerto y apunta `BASE_URL` a ella.
 
 El workflow `.github/workflows/ci.yml` ejecuta unitarias + E2E en cada push y, en `main`, verifica que GitHub Pages responde correctamente.
 
