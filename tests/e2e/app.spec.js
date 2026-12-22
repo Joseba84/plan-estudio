@@ -438,6 +438,27 @@ test('compartir enlace e importar como perfil nuevo', async ({ page, browser }) 
   await recipientContext.close();
 });
 
+test('modo app: oculta la sección y el enlace para instalar', async ({ page, browser }) => {
+  await page.goto('./');
+  await expect(page.locator('#descargar-app')).toBeVisible();
+  await expect(page.locator('#footerInstallLink')).toBeVisible();
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    Object.defineProperty(window.navigator, 'standalone', {
+      configurable: true,
+      get: () => true,
+    });
+  });
+  const appPage = await context.newPage();
+  await appPage.goto(new URL('./', page.url()).href, { waitUntil: 'networkidle' });
+  await expect(appPage.locator('html')).toHaveClass(/is-standalone/);
+  await expect(appPage.locator('#descargar-app')).toBeHidden();
+  await expect(appPage.locator('#footerInstallLink')).toBeHidden();
+  await expect(appPage.locator('#installAndroidBtn')).toBeHidden();
+  await context.close();
+});
+
 test('PWA: service worker, caché y recarga sin conexión', async ({ page, context }) => {
   await page.goto('./');
   await page.evaluate(async () => {
@@ -454,7 +475,7 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   });
   expect(sw.active).toBe(true);
   expect(sw.controller).toBe(true);
-  expect(sw.caches).toContain('plan-estudio-v7');
+  expect(sw.caches).toContain('plan-estudio-v8');
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });

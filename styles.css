@@ -2488,6 +2488,11 @@ svg.svg-sprite {
 
 /* ---------- Accesibilidad ---------- */
 
+.is-standalone #descargar-app,
+.is-standalone #footerInstallLink {
+  display: none !important;
+}
+
 .skip-link {
   position: absolute;
   left: 12px;

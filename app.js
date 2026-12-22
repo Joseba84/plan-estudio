@@ -138,6 +138,8 @@ const installIosBtn = $('#installIosBtn');
 const installStatus = $('#installStatus');
 const iosSteps = $('#iosSteps');
 const androidSteps = $('#androidSteps');
+const downloadSection = $('#descargar-app');
+const footerInstallLink = $('#footerInstallLink');
 
 const profileMenuBtn = $('#profileMenuBtn');
 const profileAvatar = $('#profileAvatar');
@@ -2922,6 +2924,20 @@ window
     if (!getStoredTheme()) applyTheme('');
   });
 
+for (const displayModeQuery of [
+  '(display-mode: standalone)',
+  '(display-mode: minimal-ui)',
+  '(display-mode: fullscreen)',
+]) {
+  const query = window.matchMedia(displayModeQuery);
+  if (typeof query.addEventListener === 'function') {
+    query.addEventListener('change', () => {
+      updateInstallUi();
+      syncStandaloneUi();
+    });
+  }
+}
+
 notificationBtn.addEventListener('click', async () => {
   if (!notificationsSupported()) {
     showToast('Este navegador no permite avisos locales');
@@ -3497,7 +3513,9 @@ if (typeof mobileLayoutQuery.addEventListener === 'function') {
 
 function isStandaloneMode() {
   return (
-    window.matchMedia('(display-mode: standalone)').matches ||
+    ['standalone', 'minimal-ui', 'fullscreen'].some((mode) =>
+      window.matchMedia(`(display-mode: ${mode})`).matches,
+    ) ||
     window.navigator.standalone === true
   );
 }
@@ -3514,9 +3532,17 @@ function setInstallStatus(message, tone = '') {
   installStatus.className = `install-status${tone ? ` is-${tone}` : ''}`;
 }
 
+function syncStandaloneUi() {
+  const standalone = isStandaloneMode();
+  document.documentElement.classList.toggle('is-standalone', standalone);
+  if (downloadSection) downloadSection.hidden = standalone;
+  if (footerInstallLink) footerInstallLink.hidden = standalone;
+}
+
 function updateInstallUi() {
   installIosBtn.setAttribute('aria-controls', 'iosSteps');
   installAndroidBtn.setAttribute('aria-controls', 'androidSteps');
+  syncStandaloneUi();
 
   if (isStandaloneMode()) {
     setInstallStatus(
