@@ -299,9 +299,24 @@ test('buscador, filtros, estilos de materia y tema oscuro', async ({ page }) => 
     .evaluate((el) => getComputedStyle(el).getPropertyValue('--block-color').trim());
   expect(customColor).toBe('#ff5500');
 
-  // Tema oscuro persistente
+  // Tema oscuro persistente (paleta negro/azul)
   await page.locator('#themeToggleBtn').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const darkVars = await page.evaluate(() => {
+    const styles = getComputedStyle(document.documentElement);
+    return {
+      bg: styles.getPropertyValue('--bg').trim(),
+      primary: styles.getPropertyValue('--primary').trim(),
+      surface: styles.getPropertyValue('--surface').trim(),
+      estudio: styles.getPropertyValue('--type-estudio').trim(),
+    };
+  });
+  expect(darkVars).toEqual({
+    bg: '#05070c',
+    primary: '#5b9dff',
+    surface: '#0d111a',
+    estudio: '#6aa9ff',
+  });
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.locator('#themeToggleBtn').click();
@@ -475,7 +490,7 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   });
   expect(sw.active).toBe(true);
   expect(sw.controller).toBe(true);
-  expect(sw.caches).toContain('plan-estudio-v9');
+  expect(sw.caches).toContain('plan-estudio-v10');
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });

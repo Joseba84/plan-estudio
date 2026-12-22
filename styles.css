@@ -3271,8 +3271,60 @@ body.is-dragging-block * {
   color: #e0aaa0;
 }
 
+:root[data-theme="dark"] .toast {
+  border: 1px solid #31466b;
+  background: #162135;
+  color: #eaf1ff;
+  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.9);
+}
+
+:root[data-theme="dark"] .switch-track {
+  background: #26344d;
+}
+
+:root[data-theme="dark"] .switch-track::after {
+  background: #eaf2ff;
+}
+
+:root[data-theme="dark"] .profile-select-btn:hover {
+  background: rgba(91, 157, 255, 0.12);
+}
+
+:root[data-theme="dark"] .share-status.is-ok {
+  color: #a8d4ff;
+}
+
+:root[data-theme="dark"] .form-error {
+  border-color: #6b3a40;
+  color: #ffb4aa;
+}
+
+:root[data-theme="dark"] .auto-note.is-warning,
+:root[data-theme="dark"] .plan-summary.is-warning {
+  border-color: #6b5738;
+  background: #332a1b;
+  color: #e5c48e;
+}
+
+:root[data-theme="dark"] .mobile-block-tag {
+  background: rgba(6, 12, 24, 0.6);
+}
+
 :root[data-theme="dark"] .download-card .btn-primary {
   color: #06101f;
+  background: #5b9dff;
+}
+
+:root[data-theme="dark"] .download-card .btn-primary:hover {
+  background: #7bb2ff;
+}
+
+:root[data-theme="dark"] .month-cell.is-outside .month-day {
+  color: #5b6a86;
+}
+
+:root[data-theme="dark"] .day-empty {
+  color: #7c8ba8;
 }
 
 :root[data-theme="dark"] .block--auto {
