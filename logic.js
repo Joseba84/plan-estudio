@@ -130,6 +130,7 @@ function normalizeBlockInput(input) {
   const type = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, input?.type) ? input.type : 'estudio';
   const isExam = type === 'examen';
   const date = String(input?.date ?? '').trim();
+  const hasDate = isValidDateISO(date);
   const optionalNumber = (value) =>
     value === null ||
     value === undefined ||
@@ -141,14 +142,15 @@ function normalizeBlockInput(input) {
     title: String(input?.title ?? '').trim(),
     type,
     subject: String(input?.subject ?? '').trim().slice(0, 40),
-    day: Number(input?.day),
+    // A valid date is authoritative: the weekday always follows it.
+    day: hasDate ? weekdayFromISO(date) : Number(input?.day),
     start: String(input?.start ?? ''),
     end: String(input?.end ?? ''),
     location: String(input?.location ?? '').trim().slice(0, 60),
     notes: String(input?.notes ?? '').trim().slice(0, 300),
     // Exams must have a valid date (checked below). Other blocks with a valid
     // date happen only that day ("Solo esta semana"); otherwise they repeat weekly.
-    date: isExam || isValidDateISO(date) ? date : '',
+    date: isExam || hasDate ? date : '',
     studyHours: isExam ? optionalNumber(input?.studyHours) : null,
     seriesId: typeof input?.seriesId === 'string' ? input.seriesId.trim().slice(0, 100) : '',
     reminderMinutes: optionalNumber(input?.reminderMinutes),

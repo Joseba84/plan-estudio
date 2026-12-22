@@ -18,6 +18,7 @@ import {
   freeGapsForDay,
   generateAutoBlocks,
   generateAutoBlocksForDate,
+  generateAutoBlocksForWeek,
   getBlocksForDate,
   getCalendarRange,
   getExams,
@@ -88,7 +89,7 @@ test('validateBlock accepts a valid block and normalizes fields', () => {
     title: 'Clase particular',
     type: 'clase',
     subject: 'Física',
-    day: 1,
+    day: 7,
     start: '16:00',
     end: '17:30',
     location: 'Academia',
@@ -526,6 +527,36 @@ test('normalizeState keeps one-off dates and the shared seriesId of multi-day on
       ['b', 5, '2026-12-25', 'series-x'],
     ],
   );
+});
+
+test('a valid date decides the weekday of imported blocks', () => {
+  const restored = normalizeState({
+    blocks: [
+      oneOffActivity({ id: 'desalineado', day: 2, date: '2026-12-24' }),
+      oneOffActivity({ id: 'examen', type: 'examen', day: 1, date: '2026-12-24' }),
+      oneOffActivity({ id: 'semanal', day: 2, date: '' }),
+    ],
+  });
+  assert.deepEqual(
+    restored.blocks.map((block) => [block.id, block.day, block.date]),
+    [
+      ['desalineado', 4, '2026-12-24'],
+      ['examen', 4, '2026-12-24'],
+      ['semanal', 2, ''],
+    ],
+  );
+});
+
+test('auto study of a given week leaves out the slots of its one-off blocks', () => {
+  const state = baseState({
+    blocks: [...clone(DEFAULT_STATE.blocks), oneOffActivity({ start: '16:00', end: '18:00' })],
+  });
+  // The weekly template ignores one-off blocks; the week they are in does not.
+  assert.equal(generateAutoBlocks(state).length, 6);
+  const thisWeek = generateAutoBlocksForWeek(state, '2026-12-21');
+  assert.equal(thisWeek.length, 5);
+  assert.equal(thisWeek.some((block) => block.date === '2026-12-23'), false);
+  assert.equal(generateAutoBlocksForWeek(state, '2026-12-28').length, 6);
 });
 
 test('one-off blocks remind once and never roll over to the next week', () => {

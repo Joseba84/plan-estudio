@@ -1115,3 +1115,65 @@ test('duplicar un bloque «Solo esta semana» del domingo: el aviso da la fecha 
   const [copy] = await savedBlocksTitled(page, 'Excursión (copia)');
   expect(copy).toMatchObject({ day: 1, date: '2026-12-28', seriesId: '' });
 });
+
+test('reserva automática: la nota cuenta los huecos de la semana visible con bloques «Solo esta semana»', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await freshPage(page);
+  const note = page.locator('#autoNote');
+  await expect(note).toHaveText('6 huecos reservados · 12 h de estudio de Física.');
+  await createBlock(page, {
+    type: 'actividad', title: 'Ocupa la tarde', days: [3], start: '16:00', end: '18:00', repeat: 'once',
+  });
+  await expect(page.locator('.block--auto')).toHaveCount(5);
+  await expect(note).toHaveText('5 huecos reservados · 10 h de estudio de Física.');
+  // The next week keeps its Wednesday suggestion, and so does the note.
+  await page.locator('#nextPeriodBtn').click();
+  await expect(page.locator('.block--auto')).toHaveCount(6);
+  await expect(note).toHaveText('6 huecos reservados · 12 h de estudio de Física.');
+
+  // With every suggestion of the week removed, the note says so (not "no gaps").
+  await page.evaluate(() => {
+    const key = `plan-estudio-data-v1:${localStorage.getItem('plan-estudio-active-profile-v1')}`;
+    const saved = JSON.parse(localStorage.getItem(key));
+    saved.skippedAutoDates = ['2026-12-22', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27'];
+    localStorage.setItem(key, JSON.stringify(saved));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('.block--auto')).toHaveCount(0);
+  await expect(note).toHaveText('Has eliminado las sugerencias de esta semana.');
+  await expect(page.locator('#restoreAutoBtn')).toBeVisible();
+});
+
+test('importar un bloque con día y fecha desalineados: manda la fecha', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await freshPage(page);
+  // Tuesday (day 2) but dated Thursday 24 Dec.
+  const blocks = [
+    { id: 'desalineado', title: 'Tutoría importada', type: 'clase', day: 2, start: '10:00', end: '11:00', date: '2026-12-24' },
+  ];
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  await page.setInputFiles('#importProfileInput', {
+    name: 'copia.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ plan: { blocks } })),
+  });
+  await page.waitForSelector('#shareDialog[open]');
+  await page.locator('[data-share-action="import-new"]').click();
+  await page.waitForSelector('#shareDialog', { state: 'hidden' });
+
+  expect((await savedBlocksTitled(page, 'Tutoría importada'))[0]).toMatchObject({ day: 4, date: '2026-12-24' });
+  await blocksTitled(page, 'Tutoría importada', '2026-12-24').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#dialogEyebrow')).toContainText('Jueves');
+  const checkedDays = await page
+    .locator('#fDays input:checked')
+    .evaluateAll((inputs) => inputs.map((input) => Number(input.value)));
+  expect(checkedDays).toEqual([4]);
+  await expect(page.locator('#fRepeatOnce')).toBeChecked();
+  // Saving without changes keeps it on Thursday 24.
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  expect((await savedBlocksTitled(page, 'Tutoría importada'))[0]).toMatchObject({ day: 4, date: '2026-12-24' });
+  await expect(blocksTitled(page, 'Tutoría importada', '2026-12-24')).toHaveCount(1);
+});

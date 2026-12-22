@@ -15,8 +15,8 @@ import {
   formatDuration,
   formatTimeRange,
   fromMinutes,
-  generateAutoBlocks,
   generateAutoBlocksForDate,
+  generateAutoBlocksForWeek,
   getBlocksForDate,
   getCalendarRange,
   getExams,
@@ -1181,14 +1181,20 @@ function renderAutoNote() {
     className += ' is-warning';
     text = 'La hora «Hasta» debe ser posterior a «Desde».';
   } else {
-    const autoBlocks = generateAutoBlocks(state);
+    // The week on screen, so one-off blocks and removed suggestions count too.
+    const weekISO = toLocalDateISO(weekStart);
+    const autoBlocks = generateAutoBlocksForWeek(state, weekISO);
     const totalMinutes = autoBlocks.reduce(
       (sum, block) => sum + durationMinutes(block),
       0,
     );
     if (autoBlocks.length === 0) {
       className += ' is-warning';
-      text = `No hay huecos libres de al menos ${MIN_AUTO_MINUTES} min en esa franja.`;
+      const allRemoved =
+        generateAutoBlocksForWeek({ ...state, skippedAutoDates: [] }, weekISO).length > 0;
+      text = allRemoved
+        ? 'Has eliminado las sugerencias de esta semana.'
+        : `No hay huecos libres de al menos ${MIN_AUTO_MINUTES} min en esa franja.`;
     } else {
       className += ' is-active';
       const subject = auto.subject.trim();
