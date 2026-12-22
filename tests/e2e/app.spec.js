@@ -1090,3 +1090,28 @@ test('bloque de «Solo esta semana»: arrastrar, mover de día y duplicar conser
   await page.locator('#nextPeriodBtn').click();
   await expect(blocksTitled(page, 'Mudanza')).toHaveCount(0);
 });
+
+test('duplicar un bloque «Solo esta semana» del domingo: el aviso da la fecha y se ve la copia', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await freshPage(page);
+  await createBlock(page, { type: 'actividad', title: 'Excursión', days: [7], repeat: 'once' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.mobile-day-tab[data-mobile-date="2026-12-27"]').click();
+  const block = page.locator('.mobile-block', { hasText: 'Excursión' }).first();
+  await block.scrollIntoViewIfNeeded();
+  const box = await block.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.waitForSelector('#blockActionsDialog[open]');
+  await page.locator('[data-block-action="duplicate"]').click();
+  await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+
+  // The copy goes to the next day (Monday of the next week), and that is shown.
+  await expect(page.locator('#toast')).toContainText('Bloque duplicado en lunes 28 dic');
+  await expect(page.locator('.mobile-day-tab[data-mobile-date="2026-12-28"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.mobile-block', { hasText: 'Excursión (copia)' })).toBeVisible();
+  const [copy] = await savedBlocksTitled(page, 'Excursión (copia)');
+  expect(copy).toMatchObject({ day: 1, date: '2026-12-28', seriesId: '' });
+});

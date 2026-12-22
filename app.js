@@ -204,6 +204,7 @@ const seriesOptions = $('#seriesOptions');
 const seriesOptionsHint = $('#seriesOptionsHint');
 const applySeriesCheckbox = $('#applySeriesCheckbox');
 const formError = $('#formError');
+const modalActions = blockForm.querySelector('.modal-actions');
 const deleteBlockBtn = $('#deleteBlockBtn');
 const deleteBlockBtnLabel = $('#deleteBlockBtnLabel');
 const planSessionDialog = $('#planSessionDialog');
@@ -660,6 +661,7 @@ function renderBlock(block, range) {
   const isPlan = block.type === 'plan';
   const isAuto = Boolean(block.auto);
   const isManual = !isPlan && !isAuto;
+  const isOnce = isManual && block.type !== 'examen' && isDatedBlock(block);
   const subjectStyle = block.subject ? getSubjectStyle(block.subject) : null;
   const customColor = subjectStyle?.color || '';
 
@@ -700,7 +702,7 @@ function renderBlock(block, range) {
   } else if (isAuto) {
     ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}, sugerencia automática; pulsa para fijarla o eliminarla.`;
   } else {
-    const onceNote = block.type !== 'examen' && isDatedBlock(block) ? ', solo esta semana' : '';
+    const onceNote = isOnce ? ', solo esta semana' : '';
     ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}${onceNote}. Pulsa para editar.`;
   }
 
@@ -712,7 +714,7 @@ function renderBlock(block, range) {
   return `
     <button
       type="button"
-      class="block block--${block.type}${autoClass}${sizeClass}${isManual ? ' block--manual' : ''}"
+      class="block block--${block.type}${autoClass}${sizeClass}${isManual ? ' block--manual' : ''}${isOnce ? ' block--once' : ''}"
       data-block-id="${escapeHtml(block.id || '')}"
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
@@ -726,6 +728,7 @@ function renderBlock(block, range) {
       <span class="block-head">
         <svg class="icon block-icon" aria-hidden="true"><use href="#${iconId}"></use></svg>
         <span class="block-title">${escapeHtml(block.title)}</span>
+        ${isOnce ? '<svg class="icon block-once-icon" aria-hidden="true"><use href="#i-calendar"></use></svg>' : ''}
       </span>
       <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
       ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
@@ -950,7 +953,7 @@ function renderMobileBlock(block) {
   const tags = [];
   if (isPlan) tags.push('Plan examen');
   else if (isAuto) tags.push('Auto');
-  const once = !isPlan && !isAuto && block.type !== 'examen' && isDatedBlock(block);
+  else if (block.type !== 'examen' && isDatedBlock(block)) tags.push('Solo esta semana');
 
   const occurrenceDate = block.occurrenceDate || block.date || '';
   const planKey = isPlan
@@ -979,7 +982,6 @@ function renderMobileBlock(block) {
           <span class="mobile-block-title">${escapeHtml(block.title)}</span>
         </span>
         ${meta ? `<span class="mobile-block-meta">${escapeHtml(meta)}</span>` : ''}
-        ${once ? '<span class="sr-only">Solo esta semana</span>' : ''}
         ${tags.length > 0 ? `<span class="mobile-block-tags">${tags.map((tagLabel) => `<span class="mobile-block-tag">${escapeHtml(tagLabel)}</span>`).join('')}</span>` : ''}
       </span>
     </button>`;
@@ -2855,6 +2857,14 @@ function duplicateBlockToNextDay(block) {
   }
   state.blocks.push(copy);
   persist();
+  if (isDatedBlock(copy)) {
+    // From Sunday the copy lands in the next week: show that week and say when.
+    goToWeekOfDate(copy.date);
+    showToast(
+      `Bloque duplicado en ${dayById(copy.day).name.toLowerCase()} ${formatShortDate(copy.date)}`,
+    );
+    return;
+  }
   mobileSelectedDay = copy.day;
   renderLive();
   showToast(`Bloque duplicado en ${dayById(copy.day).name}`);
@@ -3392,6 +3402,15 @@ blockForm.addEventListener('input', () => {
   if (!formError.hidden) clearFormError();
 });
 
+// A field focused with Tab must not stay hidden behind the sticky actions
+// (Chromium ignores scroll-padding when scrolling to the focused element).
+blockForm.addEventListener('focusin', (event) => {
+  if (event.target.closest('.modal-actions')) return;
+  const covered =
+    event.target.getBoundingClientRect().bottom - modalActions.getBoundingClientRect().top;
+  if (covered > 0) blockDialog.scrollTop += covered + 8;
+});
+
 // planButton: the exam card's "Generar/Regenerar plan" button. It saves the
 // form like "Guardar" and turns the exam's study plan on afresh.
 function saveBlockForm({ planButton = false } = {}) {
@@ -3606,6 +3625,15 @@ fStudyPlan.addEventListener('keydown', (event) => {
   event.preventDefault();
   fStudyPlan.click();
 });
+
+// Enter picks the focused option like Space instead of submitting the form.
+for (const group of [typeOptions, repeatField]) {
+  group.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.target.type !== 'radio') return;
+    event.preventDefault();
+    event.target.click();
+  });
+}
 
 deleteBlockBtn.addEventListener('click', () => {
   if (!editingId && pendingAutoSuggestion) {

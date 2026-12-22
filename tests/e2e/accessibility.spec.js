@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { expectCardStatus, freshPage, isoPlusDays } from './helpers.js';
+import { expectCardStatus, freshPage, isoPlusDays, readActiveState } from './helpers.js';
 
 async function createExamWithPlan(page) {
   await page.locator('#addExamBtn').click();
@@ -584,7 +584,7 @@ test('omitir y restaurar con el teclado no dejan el foco en BODY', async ({ page
   }
 });
 
-test('«Se repite»: radios con flechas, foco visible, descripción y axe con «Solo esta semana»', async ({ page }) => {
+test('«Se repite»: radios con flechas, Enter/Espacio sin guardar, foco visible, descripción y axe', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await freshPage(page);
   const ring = focusRing(page);
@@ -608,8 +608,35 @@ test('«Se repite»: radios con flechas, foco visible, descripción y axe con «
   );
   await expect(page.getByRole('group', { name: 'Se repite' })).toBeVisible();
   expect(await ring('#fRepeatOnce + .type-option-body')).toBe(projectRing);
+
+  // Enter and Space only select an option: they never save, validate or close.
+  const dialog = page.locator('#blockDialog');
   await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(once).toBeChecked();
+  await expect(once).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#fRepeatWeekly')).toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  await expect(once).toBeChecked();
+  await expect(dialog).toBeVisible();
+  // Same for the «Tipo» options: Enter picks the focused type.
+  await page.locator('input[name="type"][value="estudio"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('input[name="type"][value="estudio"]')).toBeChecked();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#formError')).toBeHidden();
+  expect((await readActiveState(page)).blocks.some((block) => block.title === 'Tutoría')).toBe(false);
+  // Only «Guardar» submits.
+  await page.locator('#saveBtn').click();
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  expect((await readActiveState(page)).blocks.find((block) => block.title === 'Tutoría')).toMatchObject({
+    type: 'estudio',
+    date: '2026-12-22',
+  });
 
   // The edit dialog of the one-off block, in both themes and sizes.
   for (const colorScheme of ['light', 'dark']) {
@@ -621,6 +648,125 @@ test('«Se repite»: radios con flechas, foco visible, descripción y axe con «
       await page.waitForSelector('#blockDialog[open]');
       await expect(page.locator('#fRepeatOnce')).toBeChecked();
       await expectNoAxe(page, `${colorScheme} ${width}px bloque puntual`);
+      await page.locator('#cancelBtn').click();
+      await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    }
+  }
+});
+
+// Bounding boxes of an element and of its parts, to check they do not overlap.
+function boxesOf(locator, selectors) {
+  return locator.evaluate((el, parts) => {
+    const box = (node) => {
+      const r = node.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    };
+    return Object.fromEntries([['self', box(el)], ...parts.map((sel) => [sel, box(el.querySelector(sel))])]);
+  }, selectors);
+}
+
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const inside = (a, outer) =>
+  a.left >= outer.left - 0.5 && a.right <= outer.right + 0.5 && a.top >= outer.top - 0.5 && a.bottom <= outer.bottom + 0.5;
+
+test('bloque «Solo esta semana»: señal visible en escritorio y móvil sin tapar título ni hora, axe 0', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await freshPage(page);
+  for (const [title, start, end, once] of [
+    ['Tutoría', '10:00', '11:00', true],
+    ['Clase semanal', '12:00', '13:00', false],
+  ]) {
+    await page.locator('#addBtn').click();
+    await waitForBlockDialogFocus(page);
+    await page.locator('#fTitle').fill(title);
+    await page.locator('#fStart').fill(start);
+    await page.locator('#fEnd').fill(end);
+    if (once) await page.locator('#fRepeatOnce').check();
+    await page.locator('#saveBtn').click();
+    await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  }
+  await expect(page.locator('.legend')).toContainText('Solo esta semana');
+
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const label = `${colorScheme} ${width}px`;
+      if (width === 1280) {
+        const onceBlock = page.locator('.block', { hasText: 'Tutoría' });
+        await expect(onceBlock.locator('.block-once-icon'), label).toBeVisible();
+        await expect(page.locator('.block', { hasText: 'Clase semanal' }).locator('.block-once-icon')).toHaveCount(0);
+        await expect(onceBlock).toHaveAccessibleName(/solo esta semana/i);
+        const boxes = await boxesOf(onceBlock, ['.block-once-icon', '.block-title', '.block-time']);
+        expect(overlaps(boxes['.block-once-icon'], boxes['.block-title']), label).toBe(false);
+        expect(overlaps(boxes['.block-once-icon'], boxes['.block-time']), label).toBe(false);
+        expect(inside(boxes['.block-once-icon'], boxes.self), label).toBe(true);
+      } else {
+        const onceBlock = page.locator('.mobile-block', { hasText: 'Tutoría' });
+        const tag = onceBlock.locator('.mobile-block-tag');
+        await expect(tag, label).toHaveText('Solo esta semana');
+        await expect(tag).toBeVisible();
+        await expect(page.locator('.mobile-block', { hasText: 'Clase semanal' }).locator('.mobile-block-tag')).toHaveCount(0);
+        await expect(onceBlock).toHaveAccessibleName(/Solo esta semana/);
+        const boxes = await boxesOf(onceBlock, ['.mobile-block-tag', '.mobile-block-title', '.mobile-block-time']);
+        expect(overlaps(boxes['.mobile-block-tag'], boxes['.mobile-block-title']), label).toBe(false);
+        expect(overlaps(boxes['.mobile-block-tag'], boxes['.mobile-block-time']), label).toBe(false);
+        expect(inside(boxes['.mobile-block-tag'], boxes.self), label).toBe(true);
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${label}: scroll horizontal`).toBeLessThanOrEqual(0);
+      await expectNoAxe(page, `${label} semana con bloque puntual`);
+    }
+  }
+});
+
+// Whether «Guardar» and «Cancelar» are fully inside the open block dialog.
+function actionsFullyVisible(page) {
+  return page.evaluate(() => {
+    const dialog = document.querySelector('#blockDialog').getBoundingClientRect();
+    return ['#saveBtn', '#cancelBtn'].map((selector) => {
+      const r = document.querySelector(selector).getBoundingClientRect();
+      return r.top >= dialog.top && r.bottom <= dialog.bottom ? 'ok' : `${selector} ${r.top}-${r.bottom} / ${dialog.top}-${dialog.bottom}`;
+    });
+  });
+}
+
+// Tab through the form: no focused control may end up hidden behind the sticky actions.
+async function expectFocusNeverUnderActions(page, label) {
+  await page.locator('#fTitle').focus();
+  for (let step = 0; step < 40; step += 1) {
+    const state = await page.evaluate(() => {
+      const el = document.activeElement;
+      const bar = document.querySelector('.modal-actions').getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return { id: el.id || el.className, inBar: Boolean(el.closest('.modal-actions')), bottom: r.bottom, barTop: bar.top };
+    });
+    if (state.inBar) return;
+    expect(state.bottom, `${label}: ${state.id} queda bajo las acciones`).toBeLessThanOrEqual(state.barTop + 1);
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`${label}: Tab no llega a las acciones`);
+}
+
+test('diálogo de bloque: Guardar y Cancelar visibles sin desplazar y el foco nunca queda tapado', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+
+  for (const [width, height] of [[1280, 800], [720, 800], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    const label = `${width}×${height}`;
+    for (const mode of ['nuevo', 'editar']) {
+      if (mode === 'nuevo') {
+        await page.locator(width > 720 ? '#addBtn' : '.mobile-add-btn').click();
+      } else {
+        // The example class on Monday (its edit dialog also shows «Eliminar»).
+        if (width <= 720) await page.locator('.mobile-day-tab').first().click();
+        await page.locator(width > 720 ? '.block--clase' : '.mobile-block--clase').first().click();
+      }
+      await waitForBlockDialogFocus(page);
+      expect(await actionsFullyVisible(page), `${label} ${mode}`).toEqual(['ok', 'ok']);
+      await expectFocusNeverUnderActions(page, `${label} ${mode}`);
       await page.locator('#cancelBtn').click();
       await page.waitForSelector('#blockDialog', { state: 'hidden' });
     }

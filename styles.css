@@ -361,6 +361,11 @@ svg.svg-sprite {
   border-radius: 50%;
 }
 
+.legend-icon {
+  width: 12px;
+  height: 12px;
+}
+
 .legend-dot.type-clase {
   background: var(--type-clase);
 }
@@ -758,6 +763,21 @@ svg.svg-sprite {
   font-weight: 650;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+/* Marks a «Solo esta semana» block in its top-right corner, partly over the
+   padding so the title keeps most of its width; same colour as the time. */
+.block--once .block-head {
+  padding-right: 7px;
+}
+
+.block-once-icon {
+  position: absolute;
+  top: 5px;
+  right: 2px;
+  width: 11px;
+  height: 11px;
+  color: var(--block-color);
 }
 
 .block-time {
@@ -2439,6 +2459,10 @@ svg.svg-sprite {
   text-align: center;
 }
 
+.type-option--repeat .type-option-body {
+  height: 100%;
+}
+
 .type-option input {
   position: absolute;
   inset: 0;
@@ -2503,11 +2527,19 @@ svg.svg-sprite {
   line-height: 1.4;
 }
 
+/* Guardar/Cancelar stay in view while the block form scrolls. The negative
+   margin takes the form's bottom padding so the bar can reach the dialog edge. */
 .modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 20px;
+  margin: 8px 0 -24px;
+  padding: 12px 0 24px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .modal-spacer {
@@ -4440,6 +4472,8 @@ body.is-dragging-block * {
 
   .modal-actions {
     flex-wrap: wrap;
+    margin-bottom: -18px;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
   }
 
   .modal-spacer {
