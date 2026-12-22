@@ -820,3 +820,65 @@ test('validación: el aviso de error se ve sin quedar tapado y el foco sigue en 
     }
   }
 });
+
+test('validación con Enter en el campo ya enfocado: el campo no queda tapado por el aviso', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await freshPage(page);
+  const cases = [
+    {
+      name: 'horas del examen',
+      opener: '#addExamBtn',
+      prepare: async () => {
+        await page.locator('#fTitle').fill('Examen de Química');
+        await page.locator('#fDate').fill(isoPlusDays(9));
+      },
+      field: '#fStudyHours',
+      value: '99',
+      message: 'Las horas de estudio deben estar entre 0,5 y 40.',
+    },
+    {
+      name: 'fin antes del inicio',
+      opener: null,
+      prepare: async () => {
+        await page.locator('#fTitle').fill('Tutoría');
+        await page.locator('#fStart').fill('16:00');
+      },
+      field: '#fEnd',
+      value: '15:00',
+      message: 'La hora de fin debe ser posterior a la de inicio.',
+    },
+  ];
+  for (const [width, height] of [[1280, 800], [720, 800], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const { name, opener, prepare, field, value, message } of cases) {
+      const label = `${width}×${height} ${name}`;
+      await page.locator(opener || (width > 720 ? '#addBtn' : '.mobile-add-btn')).click();
+      await waitForBlockDialogFocus(page);
+      await prepare();
+      // The field already has focus when the notice appears (no focus change).
+      await page.locator(field).fill(value);
+      await page.keyboard.press('Enter');
+
+      await expect(page.locator('#formError'), label).toHaveText(message);
+      await expect(page.locator(field), label).toBeFocused();
+      await expect(page.locator(field)).toHaveAttribute('aria-invalid', 'true');
+      const layout = await page.locator(field).evaluate((el) => {
+        const dialog = document.querySelector('#blockDialog').getBoundingClientRect();
+        const bar = document.querySelector('.modal-actions').getBoundingClientRect();
+        const notice = document.querySelector('#formError').getBoundingClientRect();
+        const hit = document.elementFromPoint(notice.left + notice.width / 2, notice.top + notice.height / 2);
+        const r = el.getBoundingClientRect();
+        return {
+          fieldBelowBar: r.bottom > bar.top + 1 ? `${r.bottom} > ${bar.top}` : false,
+          fieldInDialog: r.top >= dialog.top,
+          noticeVisible: notice.top >= dialog.top && notice.bottom <= dialog.bottom
+            && document.querySelector('#formError').contains(hit),
+        };
+      });
+      expect(layout, label).toEqual({ fieldBelowBar: false, fieldInDialog: true, noticeVisible: true });
+
+      await page.locator('#cancelBtn').click();
+      await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    }
+  }
+});

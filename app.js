@@ -1882,6 +1882,8 @@ function clearFormError() {
   fDays.classList.remove('is-invalid');
 }
 
+// The notice grows the sticky actions. focus() does not fire focusin on a
+// field that already had it (e.g. Enter pressed in it), so keep it clear here.
 function showFormError(message, field) {
   formError.textContent = message;
   formError.hidden = false;
@@ -1889,6 +1891,7 @@ function showFormError(message, field) {
     fDays.classList.add('is-invalid');
     const firstDayInput = fDays.querySelector('input[type="checkbox"]');
     if (firstDayInput) firstDayInput.focus();
+    keepClearOfActions(fDays);
     return;
   }
   const fieldMap = {
@@ -1907,6 +1910,7 @@ function showFormError(message, field) {
   if (target) {
     target.setAttribute('aria-invalid', 'true');
     target.focus();
+    keepClearOfActions(target);
   }
 }
 
