@@ -648,8 +648,13 @@ test('ficha del examen: crear sin plan y generarlo después (semana, 2 meses y r
   await expect(page.locator('#examPlanStatus')).toHaveText('Este examen aún no tiene plan de estudio.');
   await expect(page.locator('#examPlanBtn')).toHaveText('Generar plan');
   await page.locator('#examPlanBtn').click();
-  await page.waitForSelector('#blockDialog', { state: 'hidden' });
   await expect(page.locator('#toast')).toContainText('Plan de estudio generado');
+  // The card stays open and shows the new plan; a later save keeps it on.
+  await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
+  await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
+  await expect(page.locator('#examPlanStatus')).toContainText('2 h objetivo');
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
 
   await expect(page.locator('#planList .plan-item-title')).toHaveText('Examen de Biología');
   await expect(page.locator('.plan-session-btn')).toHaveCount(3);
@@ -678,6 +683,7 @@ test('ficha del examen: regenerar plan con confirmación cancelada y aceptada', 
   await page.waitForSelector('#blockDialog[open]');
   await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
   await expect(page.locator('#examPlanStatus')).toContainText('1 sesión omitida');
+  await expect(page.locator('#examPlanStatus')).toHaveClass(/is-warning/);
 
   // The form is validated before asking.
   let confirmMessage = '';
@@ -695,21 +701,31 @@ test('ficha del examen: regenerar plan con confirmación cancelada y aceptada', 
   // Cancel keeps the plan, the omitted session and the stored exam unchanged.
   await page.locator('#fStudyHours').fill('3');
   await page.locator('#examPlanBtn').click();
-  expect(confirmMessage).toContain('se restaurarán 1 sesión omitida');
+  expect(confirmMessage).toContain('y se restaurará 1 sesión omitida.');
   await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
+  await expect(page.locator('#examPlanBtn')).toBeFocused();
+  await expect(page.locator('#examPlanStatus')).toContainText('1 sesión omitida');
   let state = await readActiveState(page);
   expect(state.blocks.find((block) => block.type === 'examen').studyHours).toBe(2);
   expect(state.skippedPlanSessions).toHaveLength(1);
 
-  // Accepting saves the edited values and restores the omitted session.
+  // Accepting saves the edited values, restores the omitted session and
+  // updates the summary in the open card, keeping focus on the button.
   page.removeAllListeners('dialog');
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#examPlanBtn').click();
-  await page.waitForSelector('#blockDialog', { state: 'hidden' });
   await expect(page.locator('#toast')).toContainText('Plan de estudio regenerado');
+  await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
+  await expect(page.locator('#examPlanStatus')).toContainText('3 h objetivo');
+  await expect(page.locator('#examPlanStatus')).not.toContainText('omitida');
+  await expect(page.locator('#examPlanStatus')).toHaveClass(/is-ok/);
+  await expect(page.locator('#examPlanBtn')).toBeFocused();
   state = await readActiveState(page);
   expect(state.blocks.find((block) => block.type === 'examen').studyHours).toBe(3);
   expect(state.skippedPlanSessions).toEqual([]);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('.plan-edit-btn')).toBeFocused();
   await expect(page.locator('#planList .plan-summary')).toContainText('3 h objetivo');
   await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
 });

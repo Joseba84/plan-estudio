@@ -212,6 +212,7 @@ let editingBlockOriginal = null;
 let pendingAutoSuggestion = null;
 let pendingPlanSuggestion = null;
 let toastTimer = null;
+let pageStale = false; // A change awaits renderLive (see the plan button).
 let deferredInstallPrompt = null;
 let pendingSharedPlan = null;
 let shareDialogMode = null;
@@ -1526,6 +1527,7 @@ function focusedSidebarSelector() {
 }
 
 function renderLive() {
+  pageStale = false;
   syncFilterSubjectOptions();
   const now = new Date();
   const plans = buildStudyPlans(state, now);
@@ -1917,7 +1919,6 @@ function setFormValues(source) {
     ['5', '10', '15', '30', '60', '1440'].includes(String(source.reminderMinutes))
       ? String(source.reminderMinutes)
       : '';
-  fStudyPlan.checked = source.studyPlan !== false;
   fLocation.value = source.location || '';
   fNotes.value = source.notes || '';
 }
@@ -1927,14 +1928,18 @@ function setFormValues(source) {
 function renderExamPlanField(exam) {
   studyPlanSwitch.hidden = Boolean(exam);
   examPlanBtn.hidden = !exam;
-  if (!exam) {
-    examPlanStatus.textContent = 'Reparte sesiones de estudio en tus huecos libres antes del examen.';
-    return;
-  }
-  const plan = findExamPlan(exam.id);
-  examPlanStatus.textContent = plan
-    ? planSummary(plan).text
-    : 'Este examen aún no tiene plan de estudio.';
+  const plan = exam && findExamPlan(exam.id);
+  // Same summary and warning style as the plan card.
+  const summary = plan
+    ? planSummary(plan)
+    : {
+        text: exam
+          ? 'Este examen aún no tiene plan de estudio.'
+          : 'Reparte sesiones de estudio en tus huecos libres antes del examen.',
+        className: 'type-hint',
+      };
+  examPlanStatus.textContent = summary.text;
+  examPlanStatus.className = summary.className;
   examPlanBtn.textContent = plan ? 'Regenerar plan' : 'Generar plan';
 }
 
@@ -3431,7 +3436,10 @@ function saveBlockForm({ planButton = false } = {}) {
     studyWindowStart: type === 'examen' ? fStudyWindowStart.value : '',
     studyWindowEnd: type === 'examen' ? fStudyWindowEnd.value : '',
     maxDailyMinutes: type === 'examen' ? fMaxDaily.value : '',
-    studyPlan: planButton || fStudyPlan.checked,
+    // Saved exams keep their setting (their switch is hidden).
+    studyPlan:
+      planButton ||
+      (originalBlock?.type === 'examen' ? originalBlock.studyPlan : fStudyPlan.checked),
   });
 
   if (!result.ok) {
@@ -3443,10 +3451,9 @@ function saveBlockForm({ planButton = false } = {}) {
   const regenerating = planButton && originalBlock.studyPlan !== false;
   if (regenerating) {
     const skipped = findExamPlan(editingId)?.skippedSessionCount || 0;
-    const restoreNote =
-      skipped > 0
-        ? ` y se restaurarán ${skipped} ${skipped === 1 ? 'sesión omitida' : 'sesiones omitidas'}`
-        : '';
+    let restoreNote = '';
+    if (skipped === 1) restoreNote = ' y se restaurará 1 sesión omitida';
+    else if (skipped > 1) restoreNote = ` y se restaurarán ${skipped} sesiones omitidas`;
     const confirmed = window.confirm(
       `¿Regenerar el plan de estudio de «${savedBlock.title}»? Las sesiones sugeridas se recalcularán con los datos del formulario${restoreNote}.`,
     );
@@ -3504,7 +3511,6 @@ function saveBlockForm({ planButton = false } = {}) {
   }
 
   persist();
-  closeBlockDialog();
 
   if (savedBlock.type === 'examen' && isValidDateISO(savedBlock.date)) {
     const examDate = parseLocalDate(savedBlock.date);
@@ -3513,7 +3519,15 @@ function saveBlockForm({ planButton = false } = {}) {
     else twoMonthStart = startOfMonthDate(examDate);
   }
 
-  renderLive();
+  if (planButton) {
+    // The card stays open (focus on the button) and shows the new plan; the
+    // page behind renders on close, so focus can return to the card's opener.
+    pageStale = true;
+    renderExamPlanField({ id: editingId });
+  } else {
+    closeBlockDialog();
+    renderLive();
+  }
 
   let toastMessage;
   if (planButton) {
@@ -3540,6 +3554,13 @@ blockForm.addEventListener('submit', (event) => {
 });
 
 examPlanBtn.addEventListener('click', () => saveBlockForm({ planButton: true }));
+
+// Enter toggles the switch like Space instead of submitting the form.
+fStudyPlan.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  fStudyPlan.click();
+});
 
 deleteBlockBtn.addEventListener('click', () => {
   if (!editingId && pendingAutoSuggestion) {
@@ -3646,6 +3667,7 @@ blockActionsDialog.addEventListener('close', () => {
 blockDialog.addEventListener('close', () => {
   // The close event is queued: skip it if the dialog was already reopened.
   if (blockDialog.open) return;
+  if (pageStale) renderLive();
   editingId = null;
   editingSeriesInfo = null;
   editingBlockOriginal = null;

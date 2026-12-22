@@ -487,18 +487,28 @@ test('ficha del examen: generar el plan con el teclado y foco visible', async ({
   await freshPage(page);
   const ring = focusRing(page);
 
-  // New exam: the "Generar plan de estudio" switch follows the daily limit.
+  // New exam: the "Generar plan de estudio" switch sits between the daily
+  // limit and the reminder; Space and Enter only toggle it, never submit.
   await page.locator('#addExamBtn').focus();
   await page.keyboard.press('Enter');
   await waitForBlockDialogFocus(page);
-  await page.locator('#fTitle').fill('Examen de Inglés');
-  await page.locator('#fDate').fill(isoPlusDays(9));
   await page.locator('#fMaxDaily').focus();
   await page.keyboard.press('Tab');
   await expect(page.locator('#fStudyPlan')).toBeFocused();
   expect(await ring('#fStudyPlan + .switch-track')).toBe(projectRing);
   await page.keyboard.press('Space');
   await expect(page.locator('#fStudyPlan')).not.toBeChecked();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#fStudyPlan')).toBeChecked();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#fStudyPlan')).not.toBeChecked();
+  await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
+  await expect(page.locator('#formError')).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#fReminder')).toBeFocused();
+  await page.locator('#fTitle').fill('Examen de Inglés');
+  await page.locator('#fDate').fill(isoPlusDays(9));
+  await page.locator('#saveBtn').focus();
   await page.keyboard.press('Enter');
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
   await expect(page.locator('.plan-item')).toHaveCount(0);
@@ -516,6 +526,12 @@ test('ficha del examen: generar el plan con el teclado y foco visible', async ({
   );
   expect(await ring('#examPlanBtn')).toBe(projectRing);
   await page.keyboard.press('Enter');
+  // The card stays open with the new plan and focus on its button.
+  await expect(page.locator('#toast')).toContainText('Plan de estudio generado');
+  await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
+  await expect(page.locator('#examPlanBtn')).toBeFocused();
+  await expect(page.locator('#examPlanStatus')).toContainText('objetivo');
+  await page.keyboard.press('Escape');
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
   await expect(page.locator('.plan-session-btn').first()).toBeVisible();
   // Focus goes back to the exam that opened the card, not to BODY.

@@ -2835,8 +2835,8 @@ svg.svg-sprite {
   min-width: 0;
 }
 
-.exam-plan .type-hint {
-  margin-top: 2px;
+.exam-plan-text p {
+  margin: 4px 0 0;
 }
 
 .series-check {
