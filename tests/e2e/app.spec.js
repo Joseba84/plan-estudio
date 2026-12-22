@@ -475,7 +475,7 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   });
   expect(sw.active).toBe(true);
   expect(sw.controller).toBe(true);
-  expect(sw.caches).toContain('plan-estudio-v8');
+  expect(sw.caches).toContain('plan-estudio-v9');
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });

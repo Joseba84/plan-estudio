@@ -3067,79 +3067,108 @@ body.is-dragging-block * {
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111612;
-  --surface: #1c231e;
-  --surface-2: #232c26;
-  --ink: #eef2ea;
-  --ink-soft: #c7d0c4;
-  --muted: #96a195;
-  --line: #334038;
-  --line-strong: #46564b;
-  --input-bg: #161d18;
-  --chip-bg: #1f2821;
-  --primary: #7bbda7;
-  --primary-hover: #93ceb9;
-  --primary-soft: #22352c;
-  --danger: #e08f83;
-  --danger-soft: #3a2521;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -28px rgba(0, 0, 0, 0.75);
-  --type-clase: #8fb8e0;
-  --type-clase-bg: #1f2e3b;
-  --type-clase-border: #3d5c78;
-  --type-examen: #e89588;
-  --type-examen-bg: #3a2522;
-  --type-examen-border: #6e453f;
-  --type-actividad: #e0b56e;
-  --type-actividad-bg: #382e1e;
+  --bg: #05070c;
+  --surface: #0d111a;
+  --surface-2: #131a28;
+  --ink: #eef3ff;
+  --ink-soft: #c2cee6;
+  --muted: #8d9bb8;
+  --line: #202c44;
+  --line-strong: #354666;
+  --input-bg: #0a0f19;
+  --chip-bg: #162135;
+  --primary: #5b9dff;
+  --primary-hover: #7bb2ff;
+  --primary-soft: #14284a;
+  --danger: #ff8f84;
+  --danger-soft: #351d23;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 18px 40px -28px rgba(0, 0, 0, 0.9);
+  --type-clase: #8ab8ff;
+  --type-clase-bg: #14233b;
+  --type-clase-border: #345786;
+  --type-examen: #ff9288;
+  --type-examen-bg: #351e23;
+  --type-examen-border: #75404a;
+  --type-actividad: #e6b566;
+  --type-actividad-bg: #332a1b;
   --type-actividad-border: #6b5738;
-  --type-estudio: #86c7a4;
-  --type-estudio-bg: #1e3328;
-  --type-estudio-border: #3f6650;
-  --type-plan: #84c4c1;
-  --type-plan-bg: #1d3232;
-  --type-plan-border: #3e6564;
+  --type-estudio: #6aa9ff;
+  --type-estudio-bg: #13233d;
+  --type-estudio-border: #2f5590;
+  --type-plan: #58b6ff;
+  --type-plan-bg: #0f2940;
+  --type-plan-border: #2b5c82;
 }
 
 :root[data-theme="dark"] body {
   background:
-    radial-gradient(1100px 520px at 100% -10%, rgba(47, 91, 79, 0.25), transparent 65%),
-    radial-gradient(900px 480px at -10% 0%, rgba(105, 80, 36, 0.18), transparent 60%),
+    radial-gradient(1100px 520px at 100% -10%, rgba(37, 99, 235, 0.22), transparent 65%),
+    radial-gradient(900px 480px at -10% 0%, rgba(29, 78, 216, 0.16), transparent 60%),
     var(--bg);
+}
+
+:root[data-theme="dark"] .brand-mark {
+  background: linear-gradient(145deg, #2f6fe0, #133a82);
 }
 
 :root[data-theme="dark"] .profile-current,
 :root[data-theme="dark"] .share-plan-btn {
-  background: rgba(28, 35, 30, 0.8);
+  background: rgba(13, 17, 26, 0.86);
 }
 
 :root[data-theme="dark"] .profile-avatar {
-  color: #10231c;
+  color: #06101f;
 }
 
 :root[data-theme="dark"] .btn-primary {
-  color: #10231c;
+  color: #06101f;
 }
 
 :root[data-theme="dark"] .btn-ghost {
   color: var(--ink-soft);
-  background: rgba(28, 35, 30, 0.86);
+  background: rgba(13, 17, 26, 0.9);
   border-color: var(--line-strong);
 }
 
 :root[data-theme="dark"] .btn-ghost:hover {
   color: var(--ink);
   background: var(--surface-2);
-  border-color: #5a6a5f;
+  border-color: #4a5f85;
 }
 
 :root[data-theme="dark"] .btn-soft {
-  color: #a8d8c4;
-  background: #22352c;
-  border-color: rgba(123, 189, 167, 0.3);
+  color: #b7d2ff;
+  background: #14284a;
+  border-color: rgba(91, 157, 255, 0.32);
 }
 
 :root[data-theme="dark"] .btn-soft:hover {
-  background: #2a4237;
+  background: #1a3560;
+}
+
+:root[data-theme="dark"] .download-card {
+  border-color: rgba(120, 170, 255, 0.22);
+  background: linear-gradient(135deg, #102f5c, #081a36);
+}
+
+:root[data-theme="dark"] .download-copy .eyebrow {
+  color: #b9d3ff;
+}
+
+:root[data-theme="dark"] .download-benefits {
+  color: #cfe0ff;
+}
+
+:root[data-theme="dark"] .download-benefits li::before {
+  color: #9fc4ff;
+}
+
+:root[data-theme="dark"] .install-status {
+  color: #c7ddff;
+}
+
+:root[data-theme="dark"] .install-status.is-ready {
+  color: #dbe9ff;
 }
 
 :root[data-theme="dark"] .icon-btn:hover {
@@ -3173,48 +3202,69 @@ body.is-dragging-block * {
 
 :root[data-theme="dark"] .mobile-day-tab.is-selected,
 :root[data-theme="dark"] .month-cell.is-today .month-day {
-  color: #10231c;
+  color: #06101f;
 }
 
 :root[data-theme="dark"] .mobile-day-tab.is-selected .mobile-day-tab-name,
 :root[data-theme="dark"] .mobile-day-tab.is-selected .mobile-day-tab-count {
-  color: rgba(16, 35, 28, 0.76);
+  color: rgba(6, 16, 31, 0.76);
 }
 
-:root[data-theme="dark"] .day-col.is-weekend {
-  background-color: rgba(224, 181, 110, 0.035);
+:root[data-theme="dark"] .day-col.is-weekend,
+:root[data-theme="dark"] .month-cell.is-weekend,
+:root[data-theme="dark"] .mobile-day-tab.is-weekend:not(.is-selected) {
+  background-color: rgba(91, 157, 255, 0.035);
 }
 
-:root[data-theme="dark"] .month-cell.is-weekend {
-  background-color: rgba(224, 181, 110, 0.04);
+:root[data-theme="dark"] .day-col:hover {
+  background-color: rgba(91, 157, 255, 0.06);
+}
+
+:root[data-theme="dark"] .day-col.is-today,
+:root[data-theme="dark"] .month-cell.is-today {
+  background-color: rgba(91, 157, 255, 0.08);
+}
+
+:root[data-theme="dark"] .month-cell:hover {
+  background: rgba(91, 157, 255, 0.055);
+}
+
+:root[data-theme="dark"] .month-cell {
+  background: var(--surface);
+}
+
+:root[data-theme="dark"] .month-cell.is-outside {
+  background: #080c14;
+}
+
+:root[data-theme="dark"] .mobile-day-panel {
+  background: var(--surface);
+}
+
+:root[data-theme="dark"] .day-col.is-drop-target {
+  background-color: rgba(91, 157, 255, 0.14) !important;
+  box-shadow: inset 0 0 0 2px rgba(91, 157, 255, 0.45);
 }
 
 :root[data-theme="dark"] .exam-item:hover {
-  background: #2a2421;
+  background: #14213a;
 }
 
 :root[data-theme="dark"] .auto-note.is-active {
   border-color: var(--type-estudio-border);
-  background: #1c3025;
-  color: #a9d9bf;
-}
-
-:root[data-theme="dark"] .auto-note.is-warning,
-:root[data-theme="dark"] .plan-summary.is-warning {
-  border-color: #6b5738;
-  background: #332a1b;
-  color: #e5c48e;
+  background: #13233d;
+  color: #b7d3ff;
 }
 
 :root[data-theme="dark"] .plan-summary.is-ok {
-  color: #a6d9bf;
+  color: #a9c9ff;
 }
 
 :root[data-theme="dark"] .field input:disabled,
 :root[data-theme="dark"] .field select:disabled,
 :root[data-theme="dark"] .field textarea:disabled {
-  background: #202822;
-  color: #808b80;
+  background: #111a2b;
+  color: #6f7c94;
 }
 
 :root[data-theme="dark"] .action-sheet-btn--danger small {
@@ -3222,7 +3272,43 @@ body.is-dragging-block * {
 }
 
 :root[data-theme="dark"] .download-card .btn-primary {
-  color: #23453d;
+  color: #06101f;
+}
+
+:root[data-theme="dark"] .block--auto {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(106, 169, 255, 0.1) 0 5px,
+    transparent 5px 10px
+  );
+}
+
+:root[data-theme="dark"] .mobile-block--auto {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(106, 169, 255, 0.1) 0 5px,
+    transparent 5px 10px
+  );
+}
+
+:root[data-theme="dark"] .today-pill {
+  background: rgba(91, 157, 255, 0.18);
+  color: #9fc4ff;
+}
+
+:root[data-theme="dark"] .filter-search:focus-within,
+:root[data-theme="dark"] .field input:focus,
+:root[data-theme="dark"] .field select:focus,
+:root[data-theme="dark"] .field textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(91, 157, 255, 0.2);
+}
+
+:root[data-theme="dark"] .btn:focus-visible,
+:root[data-theme="dark"] .icon-btn:focus-visible,
+:root[data-theme="dark"] .profile-current:focus-visible,
+:root[data-theme="dark"] .share-plan-btn:focus-visible {
+  outline-color: rgba(91, 157, 255, 0.5);
 }
 
 @media (prefers-contrast: more) {
