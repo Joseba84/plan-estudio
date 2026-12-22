@@ -97,6 +97,11 @@ const addExamBtn = $('#addExamBtn');
 const printBtn = $('#printBtn');
 const resetBtn = $('#resetBtn');
 const toast = $('#toast');
+const installAndroidBtn = $('#installAndroidBtn');
+const installIosBtn = $('#installIosBtn');
+const installStatus = $('#installStatus');
+const iosSteps = $('#iosSteps');
+const androidSteps = $('#androidSteps');
 
 const blockDialog = $('#blockDialog');
 const blockForm = $('#blockForm');
@@ -122,6 +127,7 @@ const saveBtn = $('#saveBtn');
 
 let editingId = null;
 let toastTimer = null;
+let deferredInstallPrompt = null;
 
 let viewMode = 'week'; // 'week' | 'twoMonths'
 let weekStart = startOfWeekDate(new Date());
@@ -1490,7 +1496,144 @@ if (typeof mobileLayoutQuery.addEventListener === 'function') {
   mobileLayoutQuery.addEventListener('change', () => renderLive());
 }
 
+/* ---------- PWA install ---------- */
+
+function isStandaloneMode() {
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIosDevice() {
+  return (
+    /iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
+    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1)
+  );
+}
+
+function setInstallStatus(message, tone = '') {
+  installStatus.textContent = message;
+  installStatus.className = `install-status${tone ? ` is-${tone}` : ''}`;
+}
+
+function updateInstallUi() {
+  installIosBtn.setAttribute('aria-controls', 'iosSteps');
+  installAndroidBtn.setAttribute('aria-controls', 'androidSteps');
+
+  if (isStandaloneMode()) {
+    setInstallStatus(
+      'Ya estás usando la app instalada en este dispositivo.',
+      'ready',
+    );
+    installAndroidBtn.disabled = true;
+    installIosBtn.disabled = true;
+    iosSteps.hidden = true;
+    androidSteps.hidden = true;
+    return;
+  }
+
+  if (deferredInstallPrompt) {
+    setInstallStatus(
+      'Listo para instalar en este dispositivo. Pulsa «Instalar en Android» y confirma.',
+      'ready',
+    );
+    return;
+  }
+
+  if (isIosDevice()) {
+    setInstallStatus(
+      'En iPhone/iPad se instala desde Safari con «Compartir → Añadir a pantalla de inicio».',
+      'ready',
+    );
+    return;
+  }
+
+  setInstallStatus(
+    'Abre esta web en Chrome (Android) o Safari (iPhone/iPad) para instalarla como app. También puedes consultar los pasos en los botones.',
+  );
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  updateInstallUi();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  setInstallStatus(
+    'App instalada correctamente. Ya puedes abrirla desde tu pantalla de inicio.',
+    'ready',
+  );
+  installAndroidBtn.disabled = true;
+  installIosBtn.disabled = true;
+  iosSteps.hidden = true;
+  androidSteps.hidden = true;
+  showToast('App instalada');
+});
+
+installAndroidBtn.addEventListener('click', async () => {
+  if (isStandaloneMode()) return;
+
+  if (deferredInstallPrompt) {
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    promptEvent.prompt();
+    try {
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === 'accepted') {
+        setInstallStatus(
+          'Instalación aceptada. Busca «Plan Estudio» en tu pantalla de inicio.',
+          'ready',
+        );
+        showToast('Instalando app…');
+      } else {
+        setInstallStatus(
+          'Instalación cancelada. Puedes volver a intentarlo cuando quieras.',
+        );
+      }
+    } catch {
+      setInstallStatus(
+        'No se pudo abrir la instalación. Usa el menú del navegador para instalar la app.',
+        'error',
+      );
+    }
+    return;
+  }
+
+  androidSteps.hidden = false;
+  iosSteps.hidden = true;
+  installAndroidBtn.setAttribute('aria-expanded', 'true');
+  installIosBtn.setAttribute('aria-expanded', 'false');
+  setInstallStatus(
+    isIosDevice()
+      ? 'En iPhone/iPad usa Safari → Compartir → Añadir a pantalla de inicio.'
+      : 'Para instalar en Android, abre esta página en Chrome y elige el menú ⋮ → «Instalar app» o «Añadir a pantalla de inicio».',
+  );
+});
+
+installIosBtn.addEventListener('click', () => {
+  if (isStandaloneMode()) return;
+  const willShow = iosSteps.hidden;
+  iosSteps.hidden = !willShow;
+  androidSteps.hidden = true;
+  installIosBtn.setAttribute('aria-expanded', String(willShow));
+  installAndroidBtn.setAttribute('aria-expanded', 'false');
+  if (willShow) {
+    setInstallStatus(
+      'Sigue estos pasos en Safari para añadir la app a tu pantalla de inicio.',
+      'ready',
+    );
+  }
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
 /* ---------- Init ---------- */
 
 renderAutoControls();
 renderLive();
+updateInstallUi();

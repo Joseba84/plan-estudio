@@ -12,6 +12,7 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
 - **Plan de estudio por examen:** calcula cuánto tiempo libre tienes antes del examen (franjas de 09:00 a 21:00) y reparte sesiones de 30–60 minutos en esos huecos, evitando clases, actividades, reservas automáticas y otros exámenes. Te dice cuántas horas objetivo hay, cuántas caben, cuándo estudiar y si falta tiempo; las sesiones sugeridas aparecen también en el calendario semanal y en la vista de dos meses.
 - **Persistencia básica en el navegador:** los bloques, exámenes y ajustes se guardan automáticamente en `localStorage` y siguen ahí al recargar o cerrar la página.
+- **Instalable como app (PWA) en Android e iOS:** incluye `manifest.webmanifest`, iconos, service worker y una sección **«Descargar app»** en la propia web. En Android se instala desde Chrome; en iPhone/iPad desde Safari con «Compartir → Añadir a pantalla de inicio». Funciona sin conexión y se actualiza automáticamente. No requiere tiendas ni genera APK/IPA.
 - **Diseño mobile first**: en móvil la vista semanal usa un selector de días y una agenda vertical táctil (sin scroll horizontal), los botones y formularios están adaptados al tacto y la vista de dos meses usa indicadores compactos. En pantallas grandes se muestra la cuadrícula semanal completa. Incluye impresión del horario y opción de restablecer el plan de ejemplo.
 - **Sin dependencias ni build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages.
 
@@ -54,12 +55,25 @@ npm test
 ## Estructura
 
 ```text
-index.html   Estructura de la interfaz
-styles.css   Estilos y adaptación responsive
-app.js       Renderizado, interacción, diálogo y persistencia
-logic.js     Lógica pura: validación, huecos, reservas automáticas y estadísticas
-tests/       Pruebas unitarias con node:test
+index.html          Estructura de la interfaz
+styles.css          Estilos y adaptación responsive mobile first
+app.js              Renderizado, interacción, diálogo, persistencia e instalación PWA
+logic.js            Lógica pura: validación, huecos, reservas, plan de exámenes y fechas
+manifest.webmanifest Configuración de la app instalable
+sw.js               Service worker (caché offline y actualización)
+icons/              Iconos de la app (Android, iOS y maskable)
+tests/              Pruebas unitarias con node:test y flujo E2E
 ```
+
+## Instalar como app (Android e iOS)
+
+La web es una PWA instalable:
+
+- **Android (Chrome):** pulsa «Instalar en Android» en la sección «Descargar app» o usa el menú `⋮` → «Instalar app» / «Añadir a pantalla de inicio».
+- **iPhone / iPad (Safari):** pulsa «Instalar en iPhone/iPad» o abre Compartir → «Añadir a pantalla de inicio».
+- Una vez instalada se abre a pantalla completa, funciona sin conexión (el service worker guarda la app en caché) y recibe las actualizaciones al publicar en GitHub Pages.
+
+No genera APK ni IPA: para publicar en Google Play o App Store habría que empaquetarla con Capacitor y contar con las cuentas de desarrollador y la firma correspondiente.
 
 ## Notas sobre la persistencia
 

@@ -8,7 +8,13 @@
       content="Planificador semanal de estudio de lunes a domingo: clases, exámenes, actividades y reserva automática de huecos libres para estudiar."
     />
     <meta name="theme-color" content="#f4f0e8" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Plan Estudio" />
     <title>Plan de Estudio · Semana de lunes a domingo</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f5b4f'/%3E%3Cpath d='M16 20h13c4 0 7 3 7 7v20c-2-2-4-3-7-3H16V20Zm32 0H35c-4 0-7 3-7 7v20c2-2 4-3 7-3h13V20Z' fill='none' stroke='%23fffdf9' stroke-width='3.5' stroke-linejoin='round'/%3E%3C/svg%3E"
@@ -73,6 +79,16 @@
       </symbol>
       <symbol id="i-chevron-right" viewBox="0 0 24 24">
         <path d="m9 18 6-6-6-6" />
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 3v12" />
+        <path d="m7 10 5 5 5-5" />
+        <path d="M5 21h14" />
+      </symbol>
+      <symbol id="i-share" viewBox="0 0 24 24">
+        <path d="M12 16V4" />
+        <path d="m8 8 4-4 4 4" />
+        <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
       </symbol>
     </svg>
 
@@ -250,12 +266,60 @@
         </aside>
       </main>
 
+      <section class="download-card" id="descargar-app" aria-labelledby="downloadTitle">
+        <div class="download-copy">
+          <p class="eyebrow">App para Android e iOS</p>
+          <h2 id="downloadTitle">Lleva tu plan en el móvil</h2>
+          <p>
+            Instala el planificador como app en tu dispositivo: se abre a pantalla completa,
+            funciona sin conexión y se actualiza automáticamente. Sin tiendas ni descargas pesadas.
+          </p>
+          <ul class="download-benefits">
+            <li>Funciona sin conexión</li>
+            <li>Acceso desde tu pantalla de inicio</li>
+            <li>Se actualiza sola</li>
+          </ul>
+        </div>
+        <div class="download-panel">
+          <div class="download-platforms">
+            <button type="button" class="btn btn-primary" id="installAndroidBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+              Instalar en Android
+            </button>
+            <button type="button" class="btn btn-ghost" id="installIosBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
+              Instalar en iPhone/iPad
+            </button>
+          </div>
+          <p class="install-status" id="installStatus" role="status" aria-live="polite">
+            Comprobando instalación…
+          </p>
+          <div class="ios-steps" id="iosSteps" hidden>
+            <ol>
+              <li>Abre esta página en <strong>Safari</strong>.</li>
+              <li>Toca el botón <strong>Compartir</strong>.</li>
+              <li>Elige <strong>Añadir a pantalla de inicio</strong> y pulsa <strong>Añadir</strong>.</li>
+            </ol>
+          </div>
+          <div class="android-steps" id="androidSteps" hidden>
+            <ol>
+              <li>Abre esta página en <strong>Chrome</strong> (Android).</li>
+              <li>Toca el menú <strong>⋮</strong> y elige <strong>Instalar app</strong> o <strong>Añadir a pantalla de inicio</strong>.</li>
+              <li>Confirma la instalación.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
       <footer class="footer">
         <p>
           <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
           Tus bloques y ajustes se guardan automáticamente en este navegador.
         </p>
-        <button type="button" class="link-btn" id="resetBtn">Restablecer plan de ejemplo</button>
+        <div class="footer-actions">
+          <a class="link-btn footer-link" href="#descargar-app">Instalar app</a>
+          <button type="button" class="link-btn" id="resetBtn">Restablecer plan de ejemplo</button>
+        </div>
       </footer>
     </div>
 

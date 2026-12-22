@@ -1636,7 +1636,165 @@ svg.svg-sprite {
   font-weight: 650;
 }
 
+/* ---------- App download / install ---------- */
+
+.download-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 26px;
+  align-items: center;
+  margin-top: 22px;
+  padding: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #2f5b4f, #24473e);
+  color: #fdfbf5;
+  box-shadow: 0 18px 40px -28px rgba(25, 52, 45, 0.85);
+}
+
+.download-copy .eyebrow {
+  color: #bcd8ce;
+}
+
+.download-copy h2 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: #fffdf7;
+}
+
+.download-copy p:not(.eyebrow) {
+  max-width: 56ch;
+  margin: 0;
+  color: rgba(255, 253, 247, 0.82);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.download-benefits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: #d5e8e1;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.download-benefits li::before {
+  content: "✓";
+  margin-right: 4px;
+  color: #a9d6c5;
+}
+
+.download-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: rgba(255, 253, 247, 0.08);
+}
+
+.download-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.download-platforms .btn {
+  flex: 1 1 160px;
+  min-height: 44px;
+}
+
+.download-card .btn-primary {
+  color: #23453d;
+  background: #fffdf7;
+  box-shadow: 0 10px 20px -12px rgba(0, 0, 0, 0.55);
+}
+
+.download-card .btn-primary:hover {
+  background: #f1ece2;
+}
+
+.download-card .btn-ghost {
+  color: #fdfbf5;
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.download-card .btn-ghost:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.58);
+}
+
+.download-card .btn:focus-visible {
+  outline-color: rgba(255, 255, 255, 0.65);
+}
+
+.install-status {
+  margin: 0;
+  color: #cfe3dc;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.install-status.is-ready {
+  color: #d7f0e5;
+}
+
+.install-status.is-error {
+  color: #ffd6cf;
+}
+
+.ios-steps,
+.android-steps {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.16);
+  color: #f3f0e8;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ios-steps ol,
+.android-steps ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.ios-steps strong,
+.android-steps strong {
+  color: #fff;
+}
+
 /* ---------- Footer ---------- */
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.footer-link {
+  text-decoration: none;
+}
+
+.footer-link:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--primary);
+}
 
 .footer {
   display: flex;
@@ -2647,6 +2805,31 @@ svg.svg-sprite {
     font-size: 11.5px;
   }
 
+  .footer-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .download-card {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 18px;
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+
+  .download-copy h2 {
+    font-size: 25px;
+  }
+
+  .download-panel {
+    padding: 14px;
+  }
+
+  .download-platforms .btn {
+    flex: 1 1 100%;
+  }
+
   .toast {
     bottom: 18px;
     max-width: calc(100vw - 32px);
@@ -2673,6 +2856,7 @@ svg.svg-sprite {
   .auto-card,
   .exams-card .btn,
   .plan-card .plan-edit-btn,
+  .download-card,
   .footer,
   .toast {
     display: none !important;
