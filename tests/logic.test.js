@@ -65,7 +65,7 @@ test('validateBlock accepts a valid block and normalizes fields', () => {
 
 test('validateBlock rejects invalid input', () => {
   assert.equal(validateBlock({ title: '  ', type: 'clase', day: 1, start: '09:00', end: '10:00' }).field, 'title');
-  assert.equal(validateBlock({ title: 'X', type: 'clase', day: 6, start: '09:00', end: '10:00' }).field, 'day');
+  assert.equal(validateBlock({ title: 'X', type: 'clase', day: 8, start: '09:00', end: '10:00' }).field, 'day');
   assert.equal(validateBlock({ title: 'X', type: 'clase', day: 1, start: '9:00', end: '10:00' }).field, 'start');
   assert.equal(validateBlock({ title: 'X', type: 'clase', day: 1, start: '10:00', end: '10:00' }).field, 'end');
   assert.equal(validateBlock({ title: 'X', type: 'clase', day: 1, start: '10:00', end: '10:05' }).field, 'end');
@@ -75,13 +75,36 @@ test('validateBlock rejects invalid input', () => {
   );
 });
 
+test('weekend days are valid for blocks and auto study', () => {
+  for (const day of [6, 7]) {
+    const result = validateBlock({
+      title: 'Estudiar Física',
+      type: 'estudio',
+      day,
+      start: '16:00',
+      end: '18:00',
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.block.day, day);
+  }
+  const sundayExam = validateBlock({
+    title: 'Examen de recuperación',
+    type: 'examen',
+    day: 7,
+    start: '09:00',
+    end: '10:30',
+    date: '2027-01-10',
+  });
+  assert.equal(sundayExam.ok, true);
+});
+
 test('default example reserves afternoon slots for Física only on free days', () => {
   const state = baseState();
   const auto = generateAutoBlocks(state);
-  assert.equal(auto.length, 4);
+  assert.equal(auto.length, 6);
   assert.deepEqual(
     auto.map((block) => block.day),
-    [2, 3, 4, 5],
+    [2, 3, 4, 5, 6, 7],
   );
   for (const block of auto) {
     assert.equal(block.start, '16:00');
@@ -117,7 +140,7 @@ test('moving the Monday class frees the afternoon and reserves Monday too', () =
   const auto = generateAutoBlocks(state);
   assert.deepEqual(
     auto.map((block) => block.day),
-    [1, 2, 3, 4, 5],
+    [1, 2, 3, 4, 5, 6, 7],
   );
 });
 
@@ -157,7 +180,7 @@ test('auto blocks avoid overlapping manual blocks and use custom subject', () =>
   assert.equal(tuesday.start, '17:00');
   assert.equal(tuesday.end, '18:00');
   assert.equal(tuesday.title, 'Estudiar Matemáticas');
-  assert.equal(auto.length, 5);
+  assert.equal(auto.length, 7);
   for (const block of auto) {
     for (const manual of state.blocks) {
       if (block.day === manual.day) assert.equal(blocksOverlap(block, manual), false);
@@ -167,11 +190,11 @@ test('auto blocks avoid overlapping manual blocks and use custom subject', () =>
 
 test('stats include manual and automatic blocks', () => {
   const stats = getWeekStats(baseState());
-  assert.equal(stats.totalBlocks, 5);
+  assert.equal(stats.totalBlocks, 7);
   assert.equal(stats.fixedBlocks, 1);
-  assert.equal(stats.autoBlocks, 4);
-  assert.equal(stats.studyMinutes, 480);
-  assert.equal(stats.totalMinutes, 570);
+  assert.equal(stats.autoBlocks, 6);
+  assert.equal(stats.studyMinutes, 720);
+  assert.equal(stats.totalMinutes, 810);
   assert.equal(stats.examCount, 0);
 });
 
@@ -238,9 +261,9 @@ test('normalizeState recovers from corrupt data and preserves an empty plan', ()
     blocks: [
       { title: 'Examen', type: 'examen', day: 3, start: '09:00', end: '10:00', date: '2027-01-15' },
     ],
-    autoStudy: { days: [5, 1, 5, 9, 'x'], start: '15:00', end: '17:00' },
+    autoStudy: { days: [5, 1, 5, 9, 'x', 7], start: '15:00', end: '17:00' },
   });
   assert.equal(restored.blocks.length, 1);
   assert.ok(restored.blocks[0].id);
-  assert.deepEqual(restored.autoStudy.days, [1, 5]);
+  assert.deepEqual(restored.autoStudy.days, [1, 5, 7]);
 });

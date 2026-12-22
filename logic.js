@@ -4,6 +4,8 @@ export const DAYS = [
   { id: 3, name: 'Miércoles', short: 'Mié', initial: 'X' },
   { id: 4, name: 'Jueves', short: 'Jue', initial: 'J' },
   { id: 5, name: 'Viernes', short: 'Vie', initial: 'V' },
+  { id: 6, name: 'Sábado', short: 'Sáb', initial: 'S' },
+  { id: 7, name: 'Domingo', short: 'Dom', initial: 'D' },
 ];
 
 export const BLOCK_TYPES = {
@@ -19,7 +21,7 @@ export const MIN_BLOCK_MINUTES = 15;
 export const DEFAULT_AUTO = {
   enabled: true,
   subject: 'Física',
-  days: [1, 2, 3, 4, 5],
+  days: [1, 2, 3, 4, 5, 6, 7],
   start: '16:00',
   end: '18:00',
 };
@@ -120,8 +122,8 @@ export function validateBlock(input) {
   if (block.title.length > 80) {
     return { ok: false, field: 'title', error: 'El título no puede superar los 80 caracteres.' };
   }
-  if (!Number.isInteger(block.day) || block.day < 1 || block.day > 5) {
-    return { ok: false, field: 'day', error: 'Selecciona un día de lunes a viernes.' };
+  if (!Number.isInteger(block.day) || block.day < 1 || block.day > 7) {
+    return { ok: false, field: 'day', error: 'Selecciona un día de lunes a domingo.' };
   }
   if (!isTime(block.start)) {
     return { ok: false, field: 'start', error: 'La hora de inicio no es válida.' };
@@ -194,7 +196,7 @@ export function normalizeState(raw) {
           ...new Set(
             rawAuto.days
               .map(Number)
-              .filter((day) => Number.isInteger(day) && day >= 1 && day <= 5),
+              .filter((day) => Number.isInteger(day) && day >= 1 && day <= 7),
           ),
         ].sort((a, b) => a - b)
       : [...DEFAULT_AUTO.days],

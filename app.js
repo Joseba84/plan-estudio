@@ -123,7 +123,7 @@ function createId() {
 
 function getTodayWeekday() {
   const jsDay = new Date().getDay();
-  return jsDay >= 1 && jsDay <= 5 ? jsDay : null;
+  return jsDay === 0 ? 7 : jsDay;
 }
 
 function formatShortDate(dateISO) {
@@ -165,10 +165,11 @@ function renderCalendar() {
   for (const day of DAYS) {
     const count = blocksByDay.get(day.id).length;
     const isToday = day.id === todayId;
+    const isWeekend = day.id >= 6;
     const countLabel =
       count === 0 ? 'Sin bloques' : `${count} ${count === 1 ? 'bloque' : 'bloques'}`;
     html += `
-      <div class="day-head${isToday ? ' is-today' : ''}">
+      <div class="day-head${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}">
         <span class="day-head-name">${day.name}${isToday ? '<span class="today-pill">Hoy</span>' : ''}</span>
         <span class="day-head-meta">${countLabel}</span>
       </div>`;
@@ -190,7 +191,8 @@ function renderCalendar() {
   for (const day of DAYS) {
     const laidOut = layoutBlocks(blocksByDay.get(day.id));
     const isToday = day.id === todayId;
-    html += `<div class="day-col${isToday ? ' is-today' : ''}" data-day="${day.id}" role="group" aria-label="${day.name}">`;
+    const isWeekend = day.id >= 6;
+    html += `<div class="day-col${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-day="${day.id}" role="group" aria-label="${day.name}">`;
     if (laidOut.length === 0) {
       html += '<span class="day-empty">Hueco libre</span>';
     }
@@ -221,7 +223,7 @@ function renderBlock(block, range) {
 
   const metaParts = [];
   if (block.auto) {
-    metaParts.push('Hueco libre · clic para fijar');
+    metaParts.push('Hueco libre');
   } else {
     if (block.subject) metaParts.push(block.subject);
     if (block.location) metaParts.push(block.location);
@@ -441,7 +443,7 @@ function setFormValues(source) {
   fTitle.value = source.title || '';
   fSubject.value = source.subject || '';
   const dayValue = Number(source.day);
-  fDay.value = String(dayValue >= 1 && dayValue <= 5 ? dayValue : 1);
+  fDay.value = String(dayValue >= 1 && dayValue <= 7 ? dayValue : 1);
   fStart.value = isTime(source.start) ? source.start : '16:00';
   fEnd.value = isTime(source.end) ? source.end : '17:00';
   fDate.value = isValidDateISO(source.date) ? source.date : '';
