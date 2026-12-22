@@ -39,9 +39,17 @@ export const DEFAULT_STATE = {
       location: '',
       notes: '',
       date: '',
+      studyHours: null,
     },
   ],
   autoStudy: { ...DEFAULT_AUTO, days: [...DEFAULT_AUTO.days] },
+};
+
+export const PLAN_WINDOW = {
+  start: '09:00',
+  end: '21:00',
+  startMinutes: 9 * 60,
+  endMinutes: 21 * 60,
 };
 
 export function clone(value) {
@@ -100,6 +108,12 @@ export function blocksOverlap(a, b) {
 
 function normalizeBlockInput(input) {
   const type = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, input?.type) ? input.type : 'estudio';
+  const rawHours = input?.studyHours;
+  const hasHours =
+    type === 'examen' &&
+    rawHours !== null &&
+    rawHours !== undefined &&
+    !(typeof rawHours === 'string' && rawHours.trim() === '');
   return {
     title: String(input?.title ?? '').trim(),
     type,
@@ -110,6 +124,7 @@ function normalizeBlockInput(input) {
     location: String(input?.location ?? '').trim(),
     notes: String(input?.notes ?? '').trim(),
     date: type === 'examen' ? String(input?.date ?? '').trim() : '',
+    studyHours: hasHours ? Number(rawHours) : null,
   };
 }
 
@@ -144,6 +159,16 @@ export function validateBlock(input) {
   if (block.date && !isValidDateISO(block.date)) {
     return { ok: false, field: 'date', error: 'La fecha del examen no es válida.' };
   }
+  if (
+    block.studyHours !== null &&
+    (!Number.isFinite(block.studyHours) || block.studyHours < 0.5 || block.studyHours > 40)
+  ) {
+    return {
+      ok: false,
+      field: 'studyHours',
+      error: 'Las horas de estudio deben estar entre 0,5 y 40.',
+    };
+  }
   return { ok: true, block };
 }
 
@@ -156,6 +181,73 @@ export function isValidDateISO(value) {
     date.getMonth() === month - 1 &&
     date.getDate() === day
   );
+}
+
+export function toLocalDateISO(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function parseLocalDate(dateISO) {
+  if (!isValidDateISO(dateISO)) return null;
+  const [year, month, day] = dateISO.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+export function addDaysDate(date, days) {
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+export function startOfWeekDate(date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const jsDay = start.getDay();
+  const diff = jsDay === 0 ? -6 : 1 - jsDay;
+  start.setDate(start.getDate() + diff);
+  return start;
+}
+
+export function startOfMonthDate(date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+export function addMonthsDate(date, months) {
+  return new Date(date.getFullYear(), date.getMonth() + months, 1);
+}
+
+export function weekdayFromISO(dateISO) {
+  const date = parseLocalDate(dateISO);
+  if (!date) return null;
+  const jsDay = date.getDay();
+  return jsDay === 0 ? 7 : jsDay;
+}
+
+export function getWeekDateISOs(weekStartISO) {
+  const start = parseLocalDate(weekStartISO);
+  if (!start) return [];
+  const dates = [];
+  for (let index = 0; index < 7; index += 1) {
+    dates.push(toLocalDateISO(addDaysDate(start, index)));
+  }
+  return dates;
+}
+
+export function getMonthGridDates(year, monthIndex) {
+  const first = new Date(year, monthIndex, 1);
+  const last = new Date(year, monthIndex + 1, 0);
+  const start = startOfWeekDate(first);
+  const lastWeekStart = startOfWeekDate(last);
+  const end = addDaysDate(lastWeekStart, 6);
+  const dates = [];
+  let cursor = new Date(start);
+  while (cursor <= end) {
+    dates.push(toLocalDateISO(cursor));
+    cursor = addDaysDate(cursor, 1);
+  }
+  return dates;
 }
 
 export function normalizeState(raw) {
@@ -210,6 +302,45 @@ export function autoStudyTitle(subject) {
   return clean ? `Estudiar ${clean}` : 'Estudiar';
 }
 
+export function isDatedBlock(block) {
+  return isValidDateISO(block?.date);
+}
+
+export function getRecurringBlocks(state) {
+  return (state?.blocks || []).filter((block) => !isDatedBlock(block));
+}
+
+export function getBlocksForDate(state, dateISO) {
+  const weekday = weekdayFromISO(dateISO);
+  if (!weekday) return [];
+  const recurring = getRecurringBlocks(state).filter(
+    (block) => Number(block.day) === weekday,
+  );
+  const dated = (state?.blocks || []).filter(
+    (block) => isDatedBlock(block) && block.date === dateISO,
+  );
+  return [...recurring, ...dated].map((block) => ({ ...block, day: weekday }));
+}
+
+function freeIntervalsInWindow(start, end, busyIntervals) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return [];
+  const busy = busyIntervals
+    .map(([a, b]) => [Math.max(a, start), Math.min(b, end)])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((a, b) => a[0] - b[0]);
+
+  const gaps = [];
+  let cursor = start;
+  for (const [a, b] of busy) {
+    if (b <= cursor) continue;
+    if (a > cursor) gaps.push([cursor, Math.min(a, end)]);
+    cursor = Math.max(cursor, b);
+    if (cursor >= end) break;
+  }
+  if (cursor < end) gaps.push([cursor, end]);
+  return gaps.filter(([a, b]) => b > a);
+}
+
 export function freeGapsForDay(day, windowStart, windowEnd, manualBlocks) {
   const winStart = toMinutes(windowStart);
   const winEnd = toMinutes(windowEnd);
@@ -219,24 +350,9 @@ export function freeGapsForDay(day, windowStart, windowEnd, manualBlocks) {
 
   const busy = manualBlocks
     .filter((block) => block.day === Number(day))
-    .map((block) => [toMinutes(block.start), toMinutes(block.end)])
-    .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start)
-    .sort((a, b) => a[0] - b[0]);
+    .map((block) => [toMinutes(block.start), toMinutes(block.end)]);
 
-  const gaps = [];
-  let cursor = winStart;
-  for (const [start, end] of busy) {
-    if (end <= cursor) continue;
-    if (start >= winEnd) break;
-    if (start > cursor) {
-      gaps.push([cursor, Math.min(start, winEnd)]);
-    }
-    cursor = Math.max(cursor, end);
-    if (cursor >= winEnd) break;
-  }
-  if (cursor < winEnd) gaps.push([cursor, winEnd]);
-
-  return gaps
+  return freeIntervalsInWindow(winStart, winEnd, busy)
     .filter(([start, end]) => end - start >= MIN_AUTO_MINUTES)
     .map(([start, end]) => ({
       day: Number(day),
@@ -246,19 +362,24 @@ export function freeGapsForDay(day, windowStart, windowEnd, manualBlocks) {
     }));
 }
 
+function validAutoWindow(auto) {
+  if (!auto || !auto.enabled) return false;
+  if (!isTime(auto.start) || !isTime(auto.end)) return false;
+  return toMinutes(auto.end) > toMinutes(auto.start);
+}
+
 export function generateAutoBlocks(state) {
   const auto = state?.autoStudy;
-  if (!auto || !auto.enabled) return [];
-  if (!isTime(auto.start) || !isTime(auto.end)) return [];
-  if (toMinutes(auto.end) <= toMinutes(auto.start)) return [];
+  if (!validAutoWindow(auto)) return [];
 
   const title = autoStudyTitle(auto.subject);
   const subject = String(auto.subject ?? '').trim();
   const days = Array.isArray(auto.days) ? auto.days : [];
+  const recurring = getRecurringBlocks(state);
 
   const result = [];
   for (const day of days) {
-    const gaps = freeGapsForDay(day, auto.start, auto.end, state.blocks);
+    const gaps = freeGapsForDay(day, auto.start, auto.end, recurring);
     for (const gap of gaps) {
       result.push({
         id: `auto-${day}-${gap.start.replace(':', '')}-${gap.end.replace(':', '')}`,
@@ -271,6 +392,7 @@ export function generateAutoBlocks(state) {
         location: '',
         notes: 'Hueco libre reservado automáticamente. Haz clic para fijarlo como bloque.',
         date: '',
+        studyHours: null,
         auto: true,
       });
     }
@@ -278,25 +400,66 @@ export function generateAutoBlocks(state) {
   return result;
 }
 
+export function generateAutoBlocksForDate(state, dateISO) {
+  const auto = state?.autoStudy;
+  if (!validAutoWindow(auto)) return [];
+  const weekday = weekdayFromISO(dateISO);
+  if (!weekday) return [];
+  const days = Array.isArray(auto.days) ? auto.days : [];
+  if (!days.includes(weekday)) return [];
+
+  const busy = getBlocksForDate(state, dateISO);
+  const gaps = freeGapsForDay(weekday, auto.start, auto.end, busy);
+  const title = autoStudyTitle(auto.subject);
+  const subject = String(auto.subject ?? '').trim();
+
+  return gaps.map((gap) => ({
+    id: `auto-${dateISO}-${gap.start.replace(':', '')}-${gap.end.replace(':', '')}`,
+    title,
+    type: 'estudio',
+    subject,
+    day: weekday,
+    start: gap.start,
+    end: gap.end,
+    location: '',
+    notes: 'Hueco libre reservado automáticamente. Haz clic para fijarlo como bloque.',
+    date: dateISO,
+    studyHours: null,
+    auto: true,
+  }));
+}
+
+export function generateAutoBlocksForWeek(state, weekStartISO) {
+  return getWeekDateISOs(weekStartISO).flatMap((dateISO) =>
+    generateAutoBlocksForDate(state, dateISO),
+  );
+}
+
 export function getDisplayBlocks(state) {
   return [...state.blocks, ...generateAutoBlocks(state)];
 }
 
-export function getWeekStats(state) {
-  const displayed = getDisplayBlocks(state);
-  const totalMinutes = displayed.reduce((sum, block) => sum + durationMinutes(block), 0);
-  const studyMinutes = displayed
-    .filter((block) => block.type === 'estudio')
+export function getStatsFromBlocks(blocks) {
+  const totalMinutes = blocks.reduce((sum, block) => sum + durationMinutes(block), 0);
+  const studyMinutes = blocks
+    .filter((block) => block.type === 'estudio' || block.type === 'plan')
     .reduce((sum, block) => sum + durationMinutes(block), 0);
-  const exams = displayed.filter((block) => block.type === 'examen');
-  const autoCount = displayed.filter((block) => block.auto).length;
+  const exams = blocks.filter((block) => block.type === 'examen');
+  const autoCount = blocks.filter((block) => block.auto).length;
   return {
-    totalBlocks: displayed.length,
-    fixedBlocks: state.blocks.length,
+    totalBlocks: blocks.length,
     autoBlocks: autoCount,
     totalMinutes,
     studyMinutes,
     examCount: exams.length,
+  };
+}
+
+export function getWeekStats(state) {
+  const displayed = getDisplayBlocks(state);
+  return {
+    ...getStatsFromBlocks(displayed),
+    fixedBlocks: state.blocks.length,
   };
 }
 
@@ -393,9 +556,244 @@ export function countdownLabel(dateISO, today = new Date()) {
   return `Hace ${Math.abs(days)} días`;
 }
 
-export function toLocalDateISO(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+export function estimateStudyHours(daysUntilExam) {
+  if (!Number.isFinite(daysUntilExam) || daysUntilExam <= 0) return 2;
+  return Math.min(8, Math.max(2, Math.ceil(daysUntilExam * 0.75)));
+}
+
+export function examStudyTitle(exam) {
+  const subject = String(exam?.subject ?? '').trim();
+  if (subject) return `Estudiar ${subject}`;
+  const cleanTitle = String(exam?.title ?? '')
+    .replace(/^examen\s+(de\s+|del\s+)?/i, '')
+    .replace(/^examen\s*:\s*/i, '')
+    .trim();
+  return cleanTitle ? `Estudiar ${cleanTitle}` : 'Estudiar para el examen';
+}
+
+function ceilToStep(minutes, step) {
+  return Math.ceil(minutes / step) * step;
+}
+
+function floorToStep(minutes, step) {
+  return Math.floor(minutes / step) * step;
+}
+
+function usableMinutes([start, end]) {
+  const alignedStart = ceilToStep(start, 15);
+  const alignedEnd = floorToStep(end, 15);
+  return Math.max(0, alignedEnd - alignedStart);
+}
+
+/**
+ * Builds study plans for all exams. Sessions are placed into free slots
+ * (respecting classes, activities, automatic study and other exams) before
+ * each exam date. Earlier exams get priority for shared free time.
+ */
+export function buildStudyPlans(state, now = new Date()) {
+  const exams = getExams(state);
+  const extraBusy = [];
+  const plans = [];
+  const todayISO = toLocalDateISO(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  for (const exam of exams) {
+    const base = {
+      examId: exam.id,
+      examTitle: exam.title,
+      subject: exam.subject || '',
+      examDate: exam.date || '',
+      examStart: exam.start,
+      examEnd: exam.end,
+      sessions: [],
+      targetMinutes: 0,
+      availableMinutes: 0,
+      scheduledMinutes: 0,
+      missingMinutes: 0,
+      automaticTarget: false,
+      daysUntil: null,
+      status: 'unscheduled',
+    };
+
+    if (!isValidDateISO(exam.date)) {
+      plans.push({ ...base, status: 'no-date' });
+      continue;
+    }
+
+    const daysLeft = daysUntil(exam.date, now);
+    base.daysUntil = daysLeft;
+    if (daysLeft < 0) {
+      plans.push({ ...base, status: 'past' });
+      continue;
+    }
+    if (daysLeft === 0) {
+      plans.push({ ...base, status: 'today' });
+      continue;
+    }
+
+    const startDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const examDay = parseLocalDate(exam.date);
+    const dates = [];
+    for (
+      let cursor = startDay;
+      cursor < examDay;
+      cursor = addDaysDate(cursor, 1)
+    ) {
+      dates.push(toLocalDateISO(cursor));
+    }
+
+    const dayData = dates.map((dateISO) => {
+      const weekday = weekdayFromISO(dateISO);
+      const busyBlocks = [
+        ...getBlocksForDate(state, dateISO),
+        ...generateAutoBlocksForDate(state, dateISO),
+        ...extraBusy
+          .filter((session) => session.date === dateISO)
+          .map((session) => ({ ...session, day: weekday })),
+      ];
+      const busyIntervals = busyBlocks.map((block) => [
+        toMinutes(block.start),
+        toMinutes(block.end),
+      ]);
+      let dayStart = PLAN_WINDOW.startMinutes;
+      if (dateISO === todayISO) {
+        dayStart = Math.max(dayStart, ceilToStep(nowMinutes, 15));
+      }
+      const intervals = freeIntervalsInWindow(
+        dayStart,
+        PLAN_WINDOW.endMinutes,
+        busyIntervals,
+      );
+      return { date: dateISO, intervals };
+    });
+
+    const availableMinutes = dayData.reduce(
+      (sum, day) => sum + day.intervals.reduce((daySum, [a, b]) => daySum + (b - a), 0),
+      0,
+    );
+
+    const automaticTarget = !(
+      Number.isFinite(exam.studyHours) && exam.studyHours > 0
+    );
+    const targetHours = automaticTarget
+      ? estimateStudyHours(daysLeft)
+      : exam.studyHours;
+    const targetMinutes = Math.round(targetHours * 60);
+
+    const remainingIntervals = dayData.map((day) =>
+      day.intervals.map(([a, b]) => [a, b]),
+    );
+    const candidateIndices = [];
+    dayData.forEach((day, index) => {
+      if (day.intervals.some((interval) => usableMinutes(interval) >= 30)) {
+        candidateIndices.push(index);
+      }
+    });
+
+    const sessions = [];
+    const allocatedPerDay = new Array(dayData.length).fill(0);
+    const MAX_SESSIONS_PER_DAY = 3;
+    const estimatedSessions = Math.max(1, Math.ceil(targetMinutes / 60));
+    let remaining = targetMinutes;
+
+    for (
+      let sessionIndex = 0;
+      sessionIndex < estimatedSessions && remaining >= 30;
+      sessionIndex += 1
+    ) {
+      const candidateCount = candidateIndices.length;
+      if (candidateCount === 0) break;
+      const preferredPosition =
+        estimatedSessions === 1
+          ? candidateCount - 1
+          : Math.round(
+              (sessionIndex * (candidateCount - 1)) /
+                Math.max(1, estimatedSessions - 1),
+            );
+
+      let placed = false;
+      for (let offset = 0; offset < candidateCount && !placed; offset += 1) {
+        const positions =
+          offset === 0 ? [preferredPosition] : [preferredPosition + offset, preferredPosition - offset];
+        for (const position of positions) {
+          if (position < 0 || position >= candidateCount) continue;
+          const dayIndex = candidateIndices[position];
+          if (allocatedPerDay[dayIndex] >= MAX_SESSIONS_PER_DAY) continue;
+          const intervals = remainingIntervals[dayIndex];
+
+          for (let intervalIndex = 0; intervalIndex < intervals.length; intervalIndex += 1) {
+            const [a, b] = intervals[intervalIndex];
+            const alignedStart = ceilToStep(a, 15);
+            const alignedEnd = floorToStep(b, 15);
+            const capacity = alignedEnd - alignedStart;
+            if (capacity < 30) continue;
+
+            const desired = Math.min(60, remaining);
+            const duration = Math.min(
+              desired,
+              floorToStep(capacity, 15),
+            );
+            if (duration < 30) continue;
+
+            const end = alignedStart + duration;
+            sessions.push({
+              date: dayData[dayIndex].date,
+              day: weekdayFromISO(dayData[dayIndex].date),
+              start: fromMinutes(alignedStart),
+              end: fromMinutes(end),
+              minutes: duration,
+              title: examStudyTitle(exam),
+              examId: exam.id,
+              subject: exam.subject || '',
+            });
+
+            const updatedIntervals = [];
+            intervals.forEach((interval, index) => {
+              if (index !== intervalIndex) {
+                updatedIntervals.push(interval);
+                return;
+              }
+              if (a < alignedStart) updatedIntervals.push([a, alignedStart]);
+              if (end < b) updatedIntervals.push([end, b]);
+            });
+            remainingIntervals[dayIndex] = updatedIntervals;
+            allocatedPerDay[dayIndex] += 1;
+            remaining -= duration;
+            placed = true;
+            break;
+          }
+          if (placed) break;
+        }
+      }
+      if (!placed) break;
+    }
+
+    sessions.sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        toMinutes(a.start) - toMinutes(b.start),
+    );
+    const scheduledMinutes = sessions.reduce(
+      (sum, session) => sum + session.minutes,
+      0,
+    );
+    const missingMinutes = Math.max(0, targetMinutes - scheduledMinutes);
+    let status = 'full';
+    if (sessions.length === 0) status = 'none';
+    else if (missingMinutes > 0) status = 'partial';
+
+    extraBusy.push(...sessions);
+    plans.push({
+      ...base,
+      sessions,
+      targetMinutes,
+      automaticTarget,
+      availableMinutes,
+      scheduledMinutes,
+      missingMinutes,
+      status,
+    });
+  }
+
+  return plans;
 }

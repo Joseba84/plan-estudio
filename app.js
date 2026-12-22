@@ -1,9 +1,11 @@
 import {
   BLOCK_TYPES,
   DAYS,
-  DEFAULT_AUTO,
   DEFAULT_STATE,
   MIN_AUTO_MINUTES,
+  addDaysDate,
+  addMonthsDate,
+  buildStudyPlans,
   clone,
   countdownLabel,
   dayById,
@@ -12,16 +14,25 @@ import {
   formatTimeRange,
   fromMinutes,
   generateAutoBlocks,
+  generateAutoBlocksForDate,
+  getBlocksForDate,
   getCalendarRange,
-  getDisplayBlocks,
   getExams,
-  getWeekStats,
+  getMonthGridDates,
+  getRecurringBlocks,
+  getStatsFromBlocks,
+  getWeekDateISOs,
   isTime,
   isValidDateISO,
   layoutBlocks,
   normalizeState,
+  parseLocalDate,
+  startOfMonthDate,
+  startOfWeekDate,
+  toLocalDateISO,
   toMinutes,
   validateBlock,
+  weekdayFromISO,
 } from './logic.js';
 
 const STORAGE_KEY = 'plan-estudio-v1';
@@ -32,6 +43,7 @@ const TYPE_ICONS = {
   examen: 'i-exam',
   actividad: 'i-flag',
   estudio: 'i-book',
+  plan: 'i-book',
 };
 
 const TYPE_PLACEHOLDERS = {
@@ -43,16 +55,30 @@ const TYPE_PLACEHOLDERS = {
 
 const TYPE_HINTS = {
   clase: 'Clases y clases particulares con horario fijo.',
-  examen: 'Exámenes; puedes añadir la fecha para ver la cuenta atrás.',
+  examen:
+    'Exámenes: indica la fecha para calcular cuándo y cuánto estudiar con tus huecos libres. Las horas son opcionales (se estiman automáticamente).',
   actividad:
     'Eventos que no son de estudio (entrenamiento, gimnasio, recados…). Ocupan tiempo y te ayudan a ver tu disponibilidad real.',
   estudio: 'Sesiones de estudio o repaso que quieres reservar.',
 };
 
+const MONTH_SHORT_FORMATTER = new Intl.DateTimeFormat('es-ES', { month: 'short' });
+const MONTH_LONG_FORMATTER = new Intl.DateTimeFormat('es-ES', { month: 'long' });
+
 const $ = (selector) => document.querySelector(selector);
 
 const calendar = $('#calendar');
+const calendarScroll = $('.calendar-scroll');
 const weekStats = $('#weekStats');
+const viewWeekBtn = $('#viewWeekBtn');
+const viewMonthsBtn = $('#viewMonthsBtn');
+const prevPeriodBtn = $('#prevPeriodBtn');
+const nextPeriodBtn = $('#nextPeriodBtn');
+const todayBtn = $('#todayBtn');
+const periodLabel = $('#periodLabel');
+const plannerHintText = $('#plannerHintText');
+const mobileScrollHintText = $('#mobileScrollHintText');
+
 const autoEnabled = $('#autoEnabled');
 const autoBody = $('#autoBody');
 const autoSubject = $('#autoSubject');
@@ -60,8 +86,12 @@ const autoDays = $('#autoDays');
 const autoStart = $('#autoStart');
 const autoEnd = $('#autoEnd');
 const autoNote = $('#autoNote');
+
 const examList = $('#examList');
 const examCount = $('#examCount');
+const planList = $('#planList');
+const planCount = $('#planCount');
+
 const addBtn = $('#addBtn');
 const addExamBtn = $('#addExamBtn');
 const printBtn = $('#printBtn');
@@ -80,6 +110,7 @@ const fDay = $('#fDay');
 const fStart = $('#fStart');
 const fEnd = $('#fEnd');
 const fDate = $('#fDate');
+const fStudyHours = $('#fStudyHours');
 const examDateField = $('#examDateField');
 const fLocation = $('#fLocation');
 const fNotes = $('#fNotes');
@@ -91,6 +122,10 @@ const saveBtn = $('#saveBtn');
 
 let editingId = null;
 let toastTimer = null;
+
+let viewMode = 'week'; // 'week' | 'twoMonths'
+let weekStart = startOfWeekDate(new Date());
+let twoMonthStart = startOfMonthDate(new Date());
 
 function loadState() {
   try {
@@ -130,19 +165,60 @@ function createId() {
   return `block-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function getTodayISO() {
+  return toLocalDateISO(new Date());
+}
+
 function getTodayWeekday() {
-  const jsDay = new Date().getDay();
-  return jsDay === 0 ? 7 : jsDay;
+  return weekdayFromISO(getTodayISO());
+}
+
+function monthShort(date) {
+  return MONTH_SHORT_FORMATTER.format(date).replace('.', '');
+}
+
+function monthLong(date) {
+  const value = MONTH_LONG_FORMATTER.format(date).replace('.', '');
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function formatShortDate(dateISO) {
   if (!isValidDateISO(dateISO)) return '';
-  const [year, month, day] = dateISO.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  const monthName = new Intl.DateTimeFormat('es-ES', { month: 'short' })
-    .format(date)
-    .replace('.', '');
-  return `${day} ${monthName}`;
+  const date = parseLocalDate(dateISO);
+  return `${date.getDate()} ${monthShort(date)}`;
+}
+
+function formatSessionDate(dateISO) {
+  if (!isValidDateISO(dateISO)) return '';
+  const date = parseLocalDate(dateISO);
+  const weekday = dayById(weekdayFromISO(dateISO)).short;
+  return `${weekday} ${date.getDate()} ${monthShort(date)}`;
+}
+
+function formatWeekRange(startDate) {
+  const endDate = addDaysDate(startDate, 6);
+  const startDay = startDate.getDate();
+  const endDay = endDate.getDate();
+  const startMonth = monthShort(startDate);
+  const endMonth = monthShort(endDate);
+  const startYear = startDate.getFullYear();
+  const endYear = endDate.getFullYear();
+
+  if (startYear !== endYear) {
+    return `${startDay} ${startMonth} ${startYear} – ${endDay} ${endMonth} ${endYear}`;
+  }
+  if (startMonth !== endMonth) {
+    return `${startDay} ${startMonth} – ${endDay} ${endMonth} ${endYear}`;
+  }
+  return `${startDay} – ${endDay} ${startMonth} ${endYear}`;
+}
+
+function formatMonthYear(date) {
+  return `${monthLong(date)} ${date.getFullYear()}`;
+}
+
+function formatTwoMonthRange(startDate) {
+  return `${formatMonthYear(startDate)} – ${formatMonthYear(addMonthsDate(startDate, 1))}`;
 }
 
 function showToast(message) {
@@ -154,33 +230,181 @@ function showToast(message) {
   }, 2200);
 }
 
-/* ---------- Calendar ---------- */
+/* ---------- Week data ---------- */
 
-function renderCalendar() {
-  const displayed = getDisplayBlocks(state);
-  const range = getCalendarRange(displayed);
-  const totalHours = range.endHour - range.startHour;
-  const todayId = getTodayWeekday();
-  const blocksByDay = new Map(DAYS.map((day) => [day.id, []]));
+function buildWeekData(plans, now) {
+  const weekDates = getWeekDateISOs(toLocalDateISO(weekStart));
+  const blocksByDate = new Map();
+  const allBlocks = [];
 
-  for (const block of displayed) {
-    if (blocksByDay.has(block.day)) blocksByDay.get(block.day).push(block);
+  for (const dateISO of weekDates) {
+    const weekday = weekdayFromISO(dateISO);
+    const manualBlocks = getBlocksForDate(state, dateISO).map((block) => ({
+      ...block,
+      day: weekday,
+      occurrenceDate: dateISO,
+    }));
+    const autoBlocks = generateAutoBlocksForDate(state, dateISO).map((block) => ({
+      ...block,
+      occurrenceDate: dateISO,
+    }));
+    const planBlocks = [];
+    for (const plan of plans) {
+      for (const session of plan.sessions) {
+        if (session.date !== dateISO) continue;
+        planBlocks.push({
+          ...session,
+          id: `plan-${session.examId}-${dateISO}-${session.start}`,
+          type: 'plan',
+          auto: false,
+          date: dateISO,
+          occurrenceDate: dateISO,
+          location: '',
+          notes: '',
+          studyHours: null,
+        });
+      }
+    }
+    const blocks = [...manualBlocks, ...autoBlocks, ...planBlocks];
+    blocksByDate.set(dateISO, blocks);
+    allBlocks.push(...blocks);
   }
 
+  return {
+    weekDates,
+    blocksByDate,
+    allBlocks,
+    range: getCalendarRange(allBlocks),
+    todayISO: toLocalDateISO(now),
+  };
+}
+
+/* ---------- Calendar ---------- */
+
+function renderPeriodControls() {
+  const isWeek = viewMode === 'week';
+  viewWeekBtn.classList.toggle('is-active', isWeek);
+  viewWeekBtn.setAttribute('aria-selected', String(isWeek));
+  viewMonthsBtn.classList.toggle('is-active', !isWeek);
+  viewMonthsBtn.setAttribute('aria-selected', String(!isWeek));
+
+  if (isWeek) {
+    periodLabel.textContent = formatWeekRange(weekStart);
+    plannerHintText.textContent =
+      'Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Los bloques punteados son sugerencias: verde para la reserva automática y azul para el plan de examen.';
+    mobileScrollHintText.textContent = 'Desliza el horario para ver todos los días';
+    calendarScroll.setAttribute(
+      'aria-label',
+      'Calendario semanal, desplázate horizontalmente si es necesario',
+    );
+  } else {
+    periodLabel.textContent = formatTwoMonthRange(twoMonthStart);
+    plannerHintText.textContent =
+      'Vista de dos meses: consulta los exámenes y las sesiones de estudio planificadas. Haz clic en un día o en una sesión para abrir su semana.';
+    mobileScrollHintText.textContent = 'Desliza el calendario para ver el mes completo';
+    calendarScroll.setAttribute(
+      'aria-label',
+      'Calendario de dos meses; haz clic en un día para abrir su semana',
+    );
+  }
+}
+
+function renderBlock(block, range) {
+  const pxPerMinute = HOUR_PX / 60;
+  const start = toMinutes(block.start);
+  const rangeStart = range.startHour * 60;
+  const top = (start - rangeStart) * pxPerMinute;
+  const minutes = Math.max(durationMinutes(block), 1);
+  const height = Math.max(minutes * pxPerMinute, 22);
+
+  const isPlan = block.type === 'plan';
+  const isAuto = Boolean(block.auto);
+
+  let sizeClass = '';
+  if (minutes <= 35) sizeClass = ' block--tiny';
+  else if (minutes <= 55) sizeClass = ' block--short';
+
+  const autoClass = isAuto ? ' block--auto' : '';
+  const iconId = isPlan
+    ? 'i-book'
+    : isAuto
+      ? 'i-sparkles'
+      : TYPE_ICONS[block.type] || 'i-book';
+
+  const metaParts = [];
+  if (isPlan) {
+    metaParts.push('Plan de examen');
+  } else if (isAuto) {
+    metaParts.push('Hueco libre');
+  } else {
+    if (block.subject) metaParts.push(block.subject);
+    if (block.location) metaParts.push(block.location);
+    if (block.type === 'examen' && isValidDateISO(block.date)) {
+      metaParts.push(formatShortDate(block.date));
+    }
+  }
+  const meta = metaParts.join(' · ');
+
+  const dayName = dayById(block.day).name;
+  const typeLabel = isPlan
+    ? 'Plan de examen'
+    : BLOCK_TYPES[block.type]?.label || 'Bloque';
+  let ariaLabel;
+  if (isPlan) {
+    ariaLabel = `Plan de examen: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sesión sugerida para preparar el examen.`;
+  } else if (isAuto) {
+    ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sugerencia automática; pulsa para fijarla como bloque.`;
+  } else {
+    ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Pulsa para editar.`;
+  }
+
+  const occurrenceDate = block.occurrenceDate || block.date || '';
+  const tag = isPlan ? 'div' : 'button';
+  const tagAttributes = isPlan ? 'role="note"' : 'type="button"';
+
+  return `
+    <${tag}
+      ${tagAttributes}
+      class="block block--${block.type}${autoClass}${sizeClass}"
+      data-block-id="${escapeHtml(block.id || '')}"
+      data-auto="${isAuto ? 'true' : 'false'}"
+      data-plan="${isPlan ? 'true' : 'false'}"
+      data-date="${occurrenceDate}"
+      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns}"
+      aria-label="${escapeHtml(ariaLabel)}"
+      title="${escapeHtml(ariaLabel)}"
+    >
+      <span class="block-head">
+        <svg class="icon block-icon" aria-hidden="true"><use href="#${iconId}"></use></svg>
+        <span class="block-title">${escapeHtml(block.title)}</span>
+      </span>
+      <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
+      ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
+    </${tag}>`;
+}
+
+function renderWeekCalendar(ctx) {
+  const { weekData } = ctx;
+  const { weekDates, blocksByDate, range, todayISO } = weekData;
+  const totalHours = range.endHour - range.startHour;
   calendar.style.setProperty('--total-hours', String(totalHours));
 
   let html = '<div class="calendar-head"><div class="gutter-head" aria-hidden="true"></div>';
 
-  for (const day of DAYS) {
-    const count = blocksByDay.get(day.id).length;
-    const isToday = day.id === todayId;
-    const isWeekend = day.id >= 6;
+  for (const dateISO of weekDates) {
+    const date = parseLocalDate(dateISO);
+    const weekday = weekdayFromISO(dateISO);
+    const day = dayById(weekday);
+    const count = blocksByDate.get(dateISO).length;
+    const isToday = dateISO === todayISO;
+    const isWeekend = weekday >= 6;
+    const dateLabel = `${date.getDate()} ${monthShort(date)}`;
     const countLabel =
       count === 0 ? 'Sin bloques' : `${count} ${count === 1 ? 'bloque' : 'bloques'}`;
     html += `
       <div class="day-head${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}">
         <span class="day-head-name">${day.name}${isToday ? '<span class="today-pill">Hoy</span>' : ''}</span>
-        <span class="day-head-meta">${countLabel}</span>
+        <span class="day-head-meta">${dateLabel} · ${countLabel}</span>
       </div>`;
   }
 
@@ -197,11 +421,14 @@ function renderCalendar() {
 
   html += '</div>';
 
-  for (const day of DAYS) {
-    const laidOut = layoutBlocks(blocksByDay.get(day.id));
-    const isToday = day.id === todayId;
-    const isWeekend = day.id >= 6;
-    html += `<div class="day-col${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-day="${day.id}" role="group" aria-label="${day.name}">`;
+  for (const dateISO of weekDates) {
+    const date = parseLocalDate(dateISO);
+    const weekday = weekdayFromISO(dateISO);
+    const day = dayById(weekday);
+    const laidOut = layoutBlocks(blocksByDate.get(dateISO));
+    const isToday = dateISO === todayISO;
+    const isWeekend = weekday >= 6;
+    html += `<div class="day-col${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-day="${weekday}" data-date="${dateISO}" role="group" aria-label="${day.name} ${date.getDate()} ${monthShort(date)}">`;
     if (laidOut.length === 0) {
       html += '<span class="day-empty">Hueco libre</span>';
     }
@@ -215,59 +442,144 @@ function renderCalendar() {
   calendar.innerHTML = html;
 }
 
-function renderBlock(block, range) {
-  const pxPerMinute = HOUR_PX / 60;
-  const start = toMinutes(block.start);
-  const rangeStart = range.startHour * 60;
-  const top = (start - rangeStart) * pxPerMinute;
-  const minutes = Math.max(durationMinutes(block), 1);
-  const height = Math.max(minutes * pxPerMinute, 22);
+function renderMonthsView(ctx) {
+  const { plans, now } = ctx;
+  const todayISO = toLocalDateISO(now);
+  const sessionsByDate = new Map();
 
-  let sizeClass = '';
-  if (minutes <= 35) sizeClass = ' block--tiny';
-  else if (minutes <= 55) sizeClass = ' block--short';
-
-  const autoClass = block.auto ? ' block--auto' : '';
-  const iconId = block.auto ? 'i-sparkles' : TYPE_ICONS[block.type] || 'i-book';
-
-  const metaParts = [];
-  if (block.auto) {
-    metaParts.push('Hueco libre');
-  } else {
-    if (block.subject) metaParts.push(block.subject);
-    if (block.location) metaParts.push(block.location);
-    if (block.type === 'examen' && isValidDateISO(block.date)) {
-      metaParts.push(formatShortDate(block.date));
+  for (const plan of plans) {
+    for (const session of plan.sessions) {
+      if (!sessionsByDate.has(session.date)) sessionsByDate.set(session.date, []);
+      sessionsByDate.get(session.date).push(session);
     }
   }
-  const meta = metaParts.join(' · ');
 
-  const typeLabel = BLOCK_TYPES[block.type]?.label || 'Bloque';
-  const ariaLabel = `${typeLabel}: ${block.title}. ${dayById(block.day).name}, de ${block.start} a ${block.end}.${
-    block.auto ? ' Sugerencia automática; pulsa para fijarla como bloque.' : ' Pulsa para editar.'
-  }`;
+  const months = [twoMonthStart, addMonthsDate(twoMonthStart, 1)];
+  let html = '<div class="months-view">';
 
-  return `
-    <button
-      type="button"
-      class="block block--${block.type}${autoClass}${sizeClass}"
-      data-block-id="${escapeHtml(block.id)}"
-      data-auto="${block.auto ? 'true' : 'false'}"
-      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns}"
-      aria-label="${escapeHtml(ariaLabel)}"
-      title="${escapeHtml(ariaLabel)}"
-    >
-      <span class="block-head">
-        <svg class="icon block-icon" aria-hidden="true"><use href="#${iconId}"></use></svg>
-        <span class="block-title">${escapeHtml(block.title)}</span>
-      </span>
-      <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
-      ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
-    </button>`;
+  for (const monthDate of months) {
+    const monthIndex = monthDate.getMonth();
+    const year = monthDate.getFullYear();
+    const title = formatMonthYear(monthDate);
+    const dates = getMonthGridDates(year, monthIndex);
+
+    html += `
+      <section class="month" aria-label="${escapeHtml(title)}">
+        <h3 class="month-title">${escapeHtml(title)}</h3>
+        <div class="month-weekdays" aria-hidden="true">
+          <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+        </div>
+        <div class="month-grid">`;
+
+    for (const dateISO of dates) {
+      const date = parseLocalDate(dateISO);
+      const inMonth = date.getMonth() === monthIndex;
+      const weekday = weekdayFromISO(dateISO);
+      const isToday = dateISO === todayISO;
+      const isWeekend = weekday >= 6;
+
+      const examsInDay = inMonth
+        ? getBlocksForDate(state, dateISO).filter(
+            (block) => block.type === 'examen' && block.date === dateISO,
+          )
+        : [];
+      const sessionsInDay = inMonth ? sessionsByDate.get(dateISO) || [] : [];
+      const events = [
+        ...examsInDay.map((block) => ({ kind: 'exam', block })),
+        ...sessionsInDay.map((session) => ({ kind: 'plan', session })),
+      ];
+      const visibleEvents = events.slice(0, 3);
+      const hiddenCount = events.length - visibleEvents.length;
+
+      const routineTypes = inMonth
+        ? [
+            ...new Set(
+              getRecurringBlocks(state)
+                .filter((block) => Number(block.day) === weekday)
+                .map((block) => block.type),
+            ),
+          ]
+        : [];
+
+      html += `<div class="month-cell${inMonth ? '' : ' is-outside'}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-date="${dateISO}">`;
+      const dayAriaLabel = inMonth
+        ? `Abrir la semana del ${date.getDate()} de ${monthLong(date)}`
+        : `${date.getDate()} de ${monthLong(date)}`;
+      html += `<button type="button" class="month-day" data-date="${dateISO}" aria-label="${escapeHtml(dayAriaLabel)}"${inMonth ? '' : ' tabindex="-1"'}>${date.getDate()}</button>`;
+      html += '<div class="month-events">';
+
+      for (const event of visibleEvents) {
+        if (event.kind === 'exam') {
+          const block = event.block;
+          const label = `Examen ${block.subject || block.title}`;
+          html += `<button type="button" class="month-event month-event--exam" data-exam-id="${escapeHtml(block.id)}" title="${escapeHtml(`Examen: ${block.title} · ${formatTimeRange(block.start, block.end)}`)}"><span class="month-event-title">${escapeHtml(label)}</span><span class="month-event-time">${escapeHtml(block.start)}</span></button>`;
+        } else {
+          const session = event.session;
+          html += `<button type="button" class="month-event month-event--plan" data-plan-date="${session.date}" title="${escapeHtml(`${session.title} · ${formatTimeRange(session.start, session.end)}`)}"><span class="month-event-title">${escapeHtml(session.title)}</span><span class="month-event-time">${escapeHtml(session.start)}</span></button>`;
+        }
+      }
+      if (hiddenCount > 0) {
+        html += `<span class="month-more">+${hiddenCount} más</span>`;
+      }
+      html += '</div>';
+
+      if (routineTypes.length > 0) {
+        const routineLabel = routineTypes
+          .map((type) => BLOCK_TYPES[type]?.label || type)
+          .join(', ');
+        html += `<span class="month-routine" title="Rutina semanal: ${escapeHtml(routineLabel)}" aria-label="Rutina semanal: ${escapeHtml(routineLabel)}">${routineTypes
+          .map((type) => `<span class="legend-dot type-${type}"></span>`)
+          .join('')}</span>`;
+      }
+
+      html += '</div>';
+    }
+
+    html += '</div></section>';
+  }
+
+  html += '</div>';
+  calendar.innerHTML = html;
 }
 
-function renderStats() {
-  const stats = getWeekStats(state);
+function renderCalendar(ctx) {
+  calendar.classList.toggle('calendar--months', viewMode === 'twoMonths');
+  if (viewMode === 'twoMonths') {
+    renderMonthsView(ctx);
+    return;
+  }
+  calendar.style.removeProperty('--total-hours');
+  renderWeekCalendar(ctx);
+}
+
+function renderStats(ctx) {
+  if (viewMode === 'twoMonths') {
+    const startISO = toLocalDateISO(twoMonthStart);
+    const endISO = toLocalDateISO(addMonthsDate(twoMonthStart, 2));
+    const examsInRange = state.blocks.filter(
+      (block) =>
+        block.type === 'examen' &&
+        isValidDateISO(block.date) &&
+        block.date >= startISO &&
+        block.date < endISO,
+    );
+    const sessionsInRange = ctx.plans
+      .flatMap((plan) => plan.sessions)
+      .filter((session) => session.date >= startISO && session.date < endISO);
+    const studyMinutes = sessionsInRange.reduce(
+      (sum, session) => sum + session.minutes,
+      0,
+    );
+    const examWord = examsInRange.length === 1 ? 'examen' : 'exámenes';
+    const sessionWord = sessionsInRange.length === 1 ? 'sesión' : 'sesiones';
+    weekStats.innerHTML = `
+      <span class="stat-chip"><strong>${examsInRange.length}</strong> ${examWord}</span>
+      <span class="stat-chip"><strong>${sessionsInRange.length}</strong> ${sessionWord} de repaso</span>
+      <span class="stat-chip"><strong>${formatDuration(studyMinutes)}</strong> planificadas</span>`;
+    return;
+  }
+
+  const stats = getStatsFromBlocks(ctx.weekData.allBlocks);
   const blockWord = stats.totalBlocks === 1 ? 'bloque' : 'bloques';
   const examWord = stats.examCount === 1 ? 'examen' : 'exámenes';
   weekStats.innerHTML = `
@@ -317,12 +629,19 @@ function renderAutoNote() {
   } else if (!Array.isArray(auto.days) || auto.days.length === 0) {
     className += ' is-warning';
     text = 'Selecciona al menos un día para reservar.';
-  } else if (!isTime(auto.start) || !isTime(auto.end) || toMinutes(auto.end) <= toMinutes(auto.start)) {
+  } else if (
+    !isTime(auto.start) ||
+    !isTime(auto.end) ||
+    toMinutes(auto.end) <= toMinutes(auto.start)
+  ) {
     className += ' is-warning';
     text = 'La hora «Hasta» debe ser posterior a «Desde».';
   } else {
     const autoBlocks = generateAutoBlocks(state);
-    const totalMinutes = autoBlocks.reduce((sum, block) => sum + durationMinutes(block), 0);
+    const totalMinutes = autoBlocks.reduce(
+      (sum, block) => sum + durationMinutes(block),
+      0,
+    );
     if (autoBlocks.length === 0) {
       className += ' is-warning';
       text = `No hay huecos libres de al menos ${MIN_AUTO_MINUTES} min en esa franja.`;
@@ -408,11 +727,144 @@ function renderExams() {
     .join('');
 }
 
+function planSummary(plan) {
+  if (plan.status === 'no-date') {
+    return {
+      text: 'Añade una fecha al examen para calcular cuándo estudiar.',
+      className: 'plan-summary is-warning',
+    };
+  }
+  if (plan.status === 'today') {
+    return {
+      text: 'El examen es hoy: no quedan días previos para planificar estudio.',
+      className: 'plan-summary is-warning',
+    };
+  }
+
+  const autoLabel = plan.automaticTarget ? ' (auto)' : '';
+  if (plan.status === 'full') {
+    return {
+      text: `${formatDuration(plan.targetMinutes)} objetivo${autoLabel} · ${plan.sessions.length} ${
+        plan.sessions.length === 1 ? 'sesión' : 'sesiones'
+      } · ${formatDuration(plan.availableMinutes)} libres antes del examen (franja 09:00–21:00).`,
+      className: 'plan-summary is-ok',
+    };
+  }
+  if (plan.status === 'partial') {
+    return {
+      text: `Solo caben ${formatDuration(plan.scheduledMinutes)} de ${formatDuration(
+        plan.targetMinutes,
+      )} objetivo${autoLabel} · faltan ${formatDuration(plan.missingMinutes)} por falta de huecos.`,
+      className: 'plan-summary is-warning',
+    };
+  }
+  return {
+    text: `Sin huecos libres suficientes antes del examen (objetivo ${formatDuration(
+      plan.targetMinutes,
+    )}${autoLabel}).`,
+    className: 'plan-summary is-warning',
+  };
+}
+
+function renderPlanCard(ctx) {
+  const relevantPlans = ctx.plans.filter((plan) => plan.status !== 'past');
+  const sessionCount = relevantPlans.reduce(
+    (sum, plan) => sum + plan.sessions.length,
+    0,
+  );
+  planCount.textContent = String(sessionCount);
+
+  if (relevantPlans.length === 0) {
+    planList.innerHTML = `
+      <div class="plan-empty">
+        <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+        <p>
+          <strong>Sin sesiones planificadas</strong>
+          <span>Añade un examen con fecha y calcularemos cuándo estudiar según tus huecos libres.</span>
+        </p>
+      </div>`;
+    return;
+  }
+
+  planList.innerHTML = relevantPlans
+    .map((plan) => {
+      const summary = planSummary(plan);
+      const hasDate = isValidDateISO(plan.examDate);
+      const sub = hasDate
+        ? `${formatSessionDate(plan.examDate)} · ${formatTimeRange(plan.examStart, plan.examEnd)}`
+        : 'Sin fecha';
+      const sessionsHtml =
+        plan.sessions.length > 0
+          ? `<ul class="plan-sessions" aria-label="Sesiones de estudio para ${escapeHtml(plan.examTitle)}">${plan.sessions
+              .map(
+                (session) => `
+                  <li>
+                    <button
+                      type="button"
+                      class="plan-session-btn"
+                      data-plan-date="${session.date}"
+                      title="Abrir la semana del ${escapeHtml(formatSessionDate(session.date))}"
+                    >
+                      <span>${escapeHtml(formatSessionDate(session.date))}</span>
+                      <span class="plan-session-time">${escapeHtml(formatTimeRange(session.start, session.end))}</span>
+                    </button>
+                  </li>`,
+              )
+              .join('')}</ul>`
+          : '';
+
+      return `
+        <article class="plan-item">
+          <div class="plan-item-head">
+            <div>
+              <p class="plan-item-title">${escapeHtml(plan.examTitle)}</p>
+              <p class="plan-item-sub">${escapeHtml(sub)}</p>
+            </div>
+            <button type="button" class="plan-edit-btn" data-plan-exam-id="${escapeHtml(plan.examId)}">Editar</button>
+          </div>
+          <p class="${summary.className}">${escapeHtml(summary.text)}</p>
+          ${sessionsHtml}
+        </article>`;
+    })
+    .join('');
+}
+
 function renderLive() {
-  renderCalendar();
-  renderStats();
+  const now = new Date();
+  const plans = buildStudyPlans(state, now);
+  const ctx = {
+    now,
+    plans,
+    weekData: viewMode === 'week' ? buildWeekData(plans, now) : null,
+  };
+  renderPeriodControls();
+  renderCalendar(ctx);
+  renderStats(ctx);
   renderExams();
+  renderPlanCard(ctx);
   renderAutoNote();
+}
+
+/* ---------- View navigation ---------- */
+
+function setViewMode(mode) {
+  if (mode !== 'week' && mode !== 'twoMonths') return;
+  if (mode === viewMode) return;
+  if (mode === 'twoMonths') {
+    twoMonthStart = startOfMonthDate(weekStart);
+  }
+  viewMode = mode;
+  calendarScroll.scrollLeft = 0;
+  renderLive();
+}
+
+function goToWeekOfDate(dateISO) {
+  const date = parseLocalDate(dateISO);
+  if (!date) return;
+  viewMode = 'week';
+  weekStart = startOfWeekDate(date);
+  calendarScroll.scrollLeft = 0;
+  renderLive();
 }
 
 /* ---------- Dialog ---------- */
@@ -441,6 +893,7 @@ function showFormError(message, field) {
     start: fStart,
     end: fEnd,
     date: fDate,
+    studyHours: fStudyHours,
   };
   const target = fieldMap[field];
   if (target) {
@@ -457,6 +910,10 @@ function setFormValues(source) {
   fStart.value = isTime(source.start) ? source.start : '16:00';
   fEnd.value = isTime(source.end) ? source.end : '17:00';
   fDate.value = isValidDateISO(source.date) ? source.date : '';
+  fStudyHours.value =
+    Number.isFinite(Number(source.studyHours)) && Number(source.studyHours) > 0
+      ? String(source.studyHours)
+      : '';
   fLocation.value = source.location || '';
   fNotes.value = source.notes || '';
 }
@@ -474,12 +931,13 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
           type: 'clase',
           title: '',
           subject: '',
-          day: getTodayWeekday() ?? 1,
+          day: getTodayWeekday(),
           start: '16:00',
           end: '17:00',
           location: '',
           notes: '',
           date: '',
+          studyHours: null,
           ...(prefill || {}),
         };
 
@@ -523,13 +981,36 @@ function closeBlockDialog() {
 /* ---------- Event listeners ---------- */
 
 calendar.addEventListener('click', (event) => {
+  if (viewMode === 'twoMonths') {
+    const examChip = event.target.closest('.month-event--exam');
+    if (examChip) {
+      const exam = state.blocks.find((block) => block.id === examChip.dataset.examId);
+      if (exam) openBlockDialog({ mode: 'edit', block: exam });
+      return;
+    }
+    const planChip = event.target.closest('.month-event--plan');
+    if (planChip) {
+      goToWeekOfDate(planChip.dataset.planDate);
+      return;
+    }
+    const cell = event.target.closest('.month-cell');
+    if (cell && !cell.classList.contains('is-outside')) {
+      goToWeekOfDate(cell.dataset.date);
+    }
+    return;
+  }
+
   const blockEl = event.target.closest('.block');
   if (blockEl) {
     event.stopPropagation();
-    const blockId = blockEl.dataset.blockId;
+    if (blockEl.dataset.plan === 'true') return;
 
+    const blockId = blockEl.dataset.blockId;
     if (blockEl.dataset.auto === 'true') {
-      const autoBlock = generateAutoBlocks(state).find((block) => block.id === blockId);
+      const dateISO = blockEl.dataset.date;
+      const autoBlock = generateAutoBlocksForDate(state, dateISO).find(
+        (block) => block.id === blockId,
+      );
       if (autoBlock) openBlockDialog({ mode: 'create', prefill: autoBlock });
       return;
     }
@@ -543,8 +1024,11 @@ calendar.addEventListener('click', (event) => {
   if (!dayCol) return;
 
   const day = Number(dayCol.dataset.day);
-  const displayed = getDisplayBlocks(state);
-  const range = getCalendarRange(displayed);
+  const dateISO = dayCol.dataset.date;
+  const now = new Date();
+  const plans = buildStudyPlans(state, now);
+  const weekData = buildWeekData(plans, now);
+  const range = weekData.range;
   const totalMinutes = (range.endHour - range.startHour) * 60;
   const rect = dayCol.getBoundingClientRect();
   const relY = event.clientY - rect.top;
@@ -558,10 +1042,36 @@ calendar.addEventListener('click', (event) => {
     mode: 'create',
     prefill: {
       day,
+      date: dateISO,
       start: fromMinutes(startMinutes),
       end: fromMinutes(endMinutes),
     },
   });
+});
+
+viewWeekBtn.addEventListener('click', () => setViewMode('week'));
+viewMonthsBtn.addEventListener('click', () => setViewMode('twoMonths'));
+
+prevPeriodBtn.addEventListener('click', () => {
+  if (viewMode === 'week') weekStart = addDaysDate(weekStart, -7);
+  else twoMonthStart = addMonthsDate(twoMonthStart, -1);
+  calendarScroll.scrollLeft = 0;
+  renderLive();
+});
+
+nextPeriodBtn.addEventListener('click', () => {
+  if (viewMode === 'week') weekStart = addDaysDate(weekStart, 7);
+  else twoMonthStart = addMonthsDate(twoMonthStart, 1);
+  calendarScroll.scrollLeft = 0;
+  renderLive();
+});
+
+todayBtn.addEventListener('click', () => {
+  const today = new Date();
+  weekStart = startOfWeekDate(today);
+  twoMonthStart = startOfMonthDate(today);
+  calendarScroll.scrollLeft = 0;
+  renderLive();
 });
 
 autoEnabled.addEventListener('change', () => {
@@ -616,10 +1126,25 @@ examList.addEventListener('click', (event) => {
   if (exam) openBlockDialog({ mode: 'edit', block: exam });
 });
 
+planList.addEventListener('click', (event) => {
+  const editButton = event.target.closest('[data-plan-exam-id]');
+  if (editButton) {
+    const exam = state.blocks.find(
+      (block) => block.id === editButton.dataset.planExamId,
+    );
+    if (exam) openBlockDialog({ mode: 'edit', block: exam });
+    return;
+  }
+  const sessionButton = event.target.closest('.plan-session-btn');
+  if (sessionButton) {
+    goToWeekOfDate(sessionButton.dataset.planDate);
+  }
+});
+
 addBtn.addEventListener('click', () => {
   openBlockDialog({
     mode: 'create',
-    prefill: { day: getTodayWeekday() ?? 1, start: '16:00', end: '17:00' },
+    prefill: { day: getTodayWeekday(), start: '16:00', end: '17:00' },
   });
 });
 
@@ -628,7 +1153,7 @@ addExamBtn.addEventListener('click', () => {
     mode: 'create',
     prefill: {
       type: 'examen',
-      day: getTodayWeekday() ?? 1,
+      day: getTodayWeekday(),
       start: '09:00',
       end: '10:30',
     },
@@ -643,6 +1168,10 @@ resetBtn.addEventListener('click', () => {
   );
   if (!confirmed) return;
   state = normalizeState(clone(DEFAULT_STATE));
+  const today = new Date();
+  viewMode = 'week';
+  weekStart = startOfWeekDate(today);
+  twoMonthStart = startOfMonthDate(today);
   persist();
   renderAutoControls();
   renderLive();
@@ -655,6 +1184,15 @@ typeOptions.addEventListener('change', (event) => {
   updateTypeUI(input.value);
 });
 
+function syncDateToDay() {
+  if (isValidDateISO(fDate.value)) {
+    fDay.value = String(weekdayFromISO(fDate.value));
+  }
+}
+
+fDate.addEventListener('input', syncDateToDay);
+fDate.addEventListener('change', syncDateToDay);
+
 blockForm.addEventListener('input', () => {
   if (!formError.hidden) clearFormError();
 });
@@ -666,16 +1204,27 @@ blockForm.addEventListener('submit', (event) => {
   const checkedType = typeOptions.querySelector('input[name="type"]:checked');
   const type = checkedType ? checkedType.value : 'clase';
 
+  if (type === 'examen' && !isValidDateISO(fDate.value)) {
+    showFormError('Indica la fecha del examen para calcular el plan de estudio.', 'date');
+    return;
+  }
+
+  const dayValue =
+    type === 'examen' && isValidDateISO(fDate.value)
+      ? weekdayFromISO(fDate.value)
+      : Number(fDay.value);
+
   const result = validateBlock({
     title: fTitle.value,
     type,
     subject: fSubject.value,
-    day: Number(fDay.value),
+    day: dayValue,
     start: fStart.value,
     end: fEnd.value,
     location: fLocation.value,
     notes: fNotes.value,
     date: type === 'examen' ? fDate.value : '',
+    studyHours: type === 'examen' ? fStudyHours.value : '',
   });
 
   if (!result.ok) {
@@ -683,23 +1232,35 @@ blockForm.addEventListener('submit', (event) => {
     return;
   }
 
-  if (editingId) {
+  const savedBlock = result.block;
+  const wasEditing = Boolean(editingId);
+
+  if (wasEditing) {
     const index = state.blocks.findIndex((block) => block.id === editingId);
     if (index !== -1) {
-      state.blocks[index] = { id: editingId, ...result.block };
+      state.blocks[index] = { id: editingId, ...savedBlock };
     }
-    persist();
-    closeBlockDialog();
-    renderLive();
-    showToast('Bloque actualizado');
-    return;
+  } else {
+    state.blocks.push({ id: createId(), ...savedBlock });
   }
 
-  state.blocks.push({ id: createId(), ...result.block });
   persist();
   closeBlockDialog();
+
+  if (savedBlock.type === 'examen' && isValidDateISO(savedBlock.date)) {
+    const examDate = parseLocalDate(savedBlock.date);
+    if (viewMode === 'week') weekStart = startOfWeekDate(examDate);
+    else twoMonthStart = startOfMonthDate(examDate);
+  }
+
   renderLive();
-  showToast(result.block.type === 'examen' ? 'Examen añadido' : 'Bloque añadido');
+  showToast(
+    wasEditing
+      ? 'Bloque actualizado'
+      : savedBlock.type === 'examen'
+        ? 'Examen añadido'
+        : 'Bloque añadido',
+  );
 });
 
 deleteBlockBtn.addEventListener('click', () => {

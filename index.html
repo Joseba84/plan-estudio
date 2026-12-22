@@ -68,6 +68,12 @@
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7v5l3 2" />
       </symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 24 24">
+        <path d="m15 18-6-6 6-6" />
+      </symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24">
+        <path d="m9 18 6-6-6-6" />
+      </symbol>
     </svg>
 
     <div class="app-shell">
@@ -107,12 +113,49 @@
               <li><span class="legend-dot type-examen"></span>Examen</li>
               <li><span class="legend-dot type-actividad"></span>Actividad</li>
               <li><span class="legend-dot type-estudio"></span>Estudio</li>
+              <li><span class="legend-dot type-plan"></span>Plan examen</li>
               <li><span class="legend-dot type-auto"></span>Auto</li>
             </ul>
           </div>
 
+          <div class="planner-toolbar">
+            <div class="view-toggle" role="tablist" aria-label="Vista del calendario">
+              <button
+                type="button"
+                class="view-toggle-btn is-active"
+                id="viewWeekBtn"
+                role="tab"
+                aria-selected="true"
+                aria-controls="calendar"
+              >
+                Semana
+              </button>
+              <button
+                type="button"
+                class="view-toggle-btn"
+                id="viewMonthsBtn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="calendar"
+              >
+                2 meses
+              </button>
+            </div>
+            <div class="period-nav">
+              <button type="button" class="icon-btn period-btn" id="prevPeriodBtn" aria-label="Periodo anterior">
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>
+              </button>
+              <span class="period-label" id="periodLabel" aria-live="polite"></span>
+              <button type="button" class="icon-btn period-btn" id="nextPeriodBtn" aria-label="Periodo siguiente">
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+              </button>
+              <button type="button" class="btn-today" id="todayBtn">Hoy</button>
+            </div>
+          </div>
+
           <p class="mobile-scroll-hint" aria-hidden="true">
-            Desliza el horario para ver todos los días <span>→</span>
+            <span id="mobileScrollHintText">Desliza el horario para ver todos los días</span>
+            <span>→</span>
           </p>
 
           <div class="calendar-scroll" tabindex="0" aria-label="Calendario semanal, desplázate horizontalmente si es necesario">
@@ -121,12 +164,14 @@
 
           <p class="planner-hint">
             <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
-            Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Los bloques
-            punteados son sugerencias automáticas: haz clic en ellos para fijarlos.
+            <span id="plannerHintText">
+              Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Los bloques
+              punteados son sugerencias automáticas: haz clic en ellos para fijarlos.
+            </span>
           </p>
         </section>
 
-        <aside class="sidebar" aria-label="Ajustes y exámenes">
+        <aside class="sidebar" aria-label="Ajustes, exámenes y plan de estudio">
           <section class="card auto-card" aria-labelledby="autoTitle">
             <div class="card-head">
               <div>
@@ -190,6 +235,17 @@
               <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
               Añadir examen
             </button>
+          </section>
+
+          <section class="card plan-card" aria-labelledby="planTitle">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">Cuándo y cuánto estudiar</p>
+                <h2 id="planTitle">Plan de estudio</h2>
+              </div>
+              <span class="count-badge count-badge--plan" id="planCount" title="Sesiones planificadas">0</span>
+            </div>
+            <div class="plan-list" id="planList"></div>
           </section>
         </aside>
       </main>
@@ -300,10 +356,25 @@
             <input type="time" id="fEnd" name="end" step="900" required />
           </label>
 
-          <label class="field span-2" id="examDateField" hidden>
-            <span class="field-label">Fecha del examen <small>opcional</small></span>
-            <input type="date" id="fDate" name="date" />
-          </label>
+          <div class="exam-extra span-2" id="examDateField" hidden>
+            <label class="field">
+              <span class="field-label">Fecha del examen</span>
+              <input type="date" id="fDate" name="date" />
+            </label>
+            <label class="field">
+              <span class="field-label">Horas de estudio objetivo <small>opcional</small></span>
+              <input
+                type="number"
+                id="fStudyHours"
+                name="studyHours"
+                min="0.5"
+                max="40"
+                step="0.5"
+                inputmode="decimal"
+                placeholder="Automático"
+              />
+            </label>
+          </div>
 
           <label class="field span-2">
             <span class="field-label">Lugar / aula <small>opcional</small></span>

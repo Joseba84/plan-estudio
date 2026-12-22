@@ -3,20 +3,32 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_STATE,
+  PLAN_WINDOW,
   blocksOverlap,
+  buildStudyPlans,
   clone,
   countdownLabel,
   daysUntil,
   durationMinutes,
+  estimateStudyHours,
   formatDuration,
   freeGapsForDay,
   generateAutoBlocks,
+  generateAutoBlocksForDate,
+  getBlocksForDate,
   getCalendarRange,
   getExams,
+  getMonthGridDates,
+  getRecurringBlocks,
+  getWeekDateISOs,
   getWeekStats,
   layoutBlocks,
   normalizeState,
+  parseLocalDate,
+  startOfWeekDate,
+  toLocalDateISO,
   validateBlock,
+  weekdayFromISO,
 } from '../logic.js';
 
 function baseState(overrides = {}) {
@@ -60,6 +72,7 @@ test('validateBlock accepts a valid block and normalizes fields', () => {
     location: 'Academia',
     notes: 'Traer ejercicios',
     date: '',
+    studyHours: null,
   });
 });
 
@@ -73,6 +86,25 @@ test('validateBlock rejects invalid input', () => {
     validateBlock({ title: 'Examen', type: 'examen', day: 2, start: '09:00', end: '10:00', date: '2026-02-30' }).field,
     'date',
   );
+  assert.equal(
+    validateBlock({ title: 'Examen', type: 'examen', day: 2, start: '09:00', end: '10:00', date: '2027-01-10', studyHours: 0 }).field,
+    'studyHours',
+  );
+  assert.equal(
+    validateBlock({ title: 'Examen', type: 'examen', day: 2, start: '09:00', end: '10:00', date: '2027-01-10', studyHours: 41 }).field,
+    'studyHours',
+  );
+  const exam = validateBlock({
+    title: 'Examen',
+    type: 'examen',
+    day: 2,
+    start: '09:00',
+    end: '10:00',
+    date: '2027-01-10',
+    studyHours: '2.5',
+  });
+  assert.equal(exam.ok, true);
+  assert.equal(exam.block.studyHours, 2.5);
 });
 
 test('weekend days are valid for blocks and auto study', () => {
@@ -289,4 +321,287 @@ test('normalizeState recovers from corrupt data and preserves an empty plan', ()
   assert.equal(restored.blocks.length, 1);
   assert.ok(restored.blocks[0].id);
   assert.deepEqual(restored.autoStudy.days, [1, 5, 7]);
+});
+
+test('date helpers work with local dates, weeks and month grids', () => {
+  const today = new Date(2026, 11, 22, 12, 0); // martes 22 de diciembre de 2026
+  assert.equal(toLocalDateISO(today), '2026-12-22');
+  assert.equal(weekdayFromISO('2026-12-22'), 2);
+  assert.equal(weekdayFromISO('2026-12-27'), 7);
+  assert.equal(weekdayFromISO('2026-12-28'), 1);
+  assert.equal(toLocalDateISO(startOfWeekDate(today)), '2026-12-21');
+  assert.deepEqual(getWeekDateISOs('2026-12-21'), [
+    '2026-12-21',
+    '2026-12-22',
+    '2026-12-23',
+    '2026-12-24',
+    '2026-12-25',
+    '2026-12-26',
+    '2026-12-27',
+  ]);
+  const grid = getMonthGridDates(2026, 11);
+  assert.equal(grid.length, 35);
+  assert.equal(grid[0], '2026-11-30');
+  assert.equal(grid[grid.length - 1], '2027-01-03');
+  assert.equal(parseLocalDate('2026-02-30'), null);
+});
+
+test('dated exams only affect their own date and reduce auto study that day', () => {
+  const state = baseState();
+  state.blocks.push({
+    id: 'examen-miercoles',
+    title: 'Examen de Física',
+    type: 'examen',
+    subject: 'Física',
+    day: 3,
+    start: '16:00',
+    end: '17:30',
+    date: '2026-12-23',
+    location: '',
+    notes: '',
+    studyHours: null,
+  });
+
+  assert.equal(
+    getBlocksForDate(state, '2026-12-23').some((block) => block.id === 'examen-miercoles'),
+    true,
+  );
+  assert.equal(
+    getBlocksForDate(state, '2026-12-24').some((block) => block.id === 'examen-miercoles'),
+    false,
+  );
+  assert.equal(
+    getRecurringBlocks(state).some((block) => block.id === 'examen-miercoles'),
+    false,
+  );
+  // El miércoles el examen ocupa 16:00–17:30 y solo queda un hueco de 30 min.
+  assert.deepEqual(generateAutoBlocksForDate(state, '2026-12-23'), []);
+  // El jueves sí se reserva la franja completa.
+  assert.deepEqual(
+    generateAutoBlocksForDate(state, '2026-12-24').map((block) => [block.start, block.end]),
+    [['16:00', '18:00']],
+  );
+  // La plantilla semanal no se ve afectada por un examen de una sola fecha.
+  assert.deepEqual(
+    generateAutoBlocks(state)
+      .filter((block) => block.day === 3)
+      .map((block) => [block.start, block.end]),
+    [['16:00', '18:00']],
+  );
+});
+
+test('buildStudyPlans schedules study sessions in free slots before an exam', () => {
+  const state = baseState();
+  state.blocks.push({
+    id: 'examen-fisica',
+    title: 'Examen de Física',
+    type: 'examen',
+    subject: 'Física',
+    day: 7,
+    start: '09:00',
+    end: '10:30',
+    date: '2026-12-27',
+    location: '',
+    notes: '',
+    studyHours: null,
+  });
+  const now = new Date(2026, 11, 22, 10, 0);
+  const plans = buildStudyPlans(state, now);
+  assert.equal(plans.length, 1);
+  const plan = plans[0];
+  assert.equal(plan.status, 'full');
+  assert.equal(plan.automaticTarget, true);
+  assert.equal(plan.targetMinutes, 240); // 5 días => 4 h estimadas
+  assert.equal(plan.scheduledMinutes, 240);
+  assert.equal(plan.missingMinutes, 0);
+  assert.equal(plan.sessions.length, 4);
+  assert.deepEqual(
+    plan.sessions.map((session) => session.date),
+    ['2026-12-22', '2026-12-23', '2026-12-25', '2026-12-26'],
+  );
+  assert.equal(plan.sessions[0].start, '10:00');
+  assert.equal(plan.sessions[1].start, '09:00');
+
+  for (const session of plan.sessions) {
+    assert.equal(session.title, 'Estudiar Física');
+    assert.equal(session.minutes, 60);
+    assert.ok(session.date < '2026-12-27');
+    assert.ok(toMinutesSafe(session.start) < toMinutesSafe(session.end));
+    const sameDayBlocks = [
+      ...getBlocksForDate(state, session.date),
+      ...generateAutoBlocksForDate(state, session.date),
+    ];
+    for (const block of sameDayBlocks) {
+      const overlaps =
+        toMinutesSafe(session.start) < toMinutesSafe(block.end) &&
+        toMinutesSafe(block.start) < toMinutesSafe(session.end);
+      assert.equal(overlaps, false, `Solape con ${block.title} el ${session.date}`);
+    }
+  }
+});
+
+function toMinutesSafe(time) {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+test('buildStudyPlans respects a manual study-hours target', () => {
+  const state = baseState({
+    blocks: [
+      {
+        id: 'examen-quimica',
+        title: 'Examen de Química',
+        type: 'examen',
+        subject: '',
+        day: 4,
+        start: '09:00',
+        end: '10:30',
+        date: '2026-12-24',
+        location: '',
+        notes: '',
+        studyHours: 1.5,
+      },
+    ],
+  });
+  const plan = buildStudyPlans(state, new Date(2026, 11, 22, 10, 0))[0];
+  assert.equal(plan.automaticTarget, false);
+  assert.equal(plan.targetMinutes, 90);
+  assert.equal(plan.scheduledMinutes, 90);
+  assert.equal(plan.status, 'full');
+  assert.deepEqual(
+    plan.sessions.map((session) => [session.date, session.start, session.end, session.minutes]),
+    [
+      ['2026-12-22', '10:00', '11:00', 60],
+      ['2026-12-23', '09:00', '09:30', 30],
+    ],
+  );
+  assert.equal(plan.sessions[0].title, 'Estudiar Química');
+});
+
+test('buildStudyPlans reports partial plans when free time is scarce', () => {
+  const state = baseState({
+    blocks: [
+      {
+        id: 'examen-manana',
+        title: 'Examen de Historia',
+        type: 'examen',
+        subject: 'Historia',
+        day: 3,
+        start: '09:00',
+        end: '10:00',
+        date: '2026-12-23',
+        location: '',
+        notes: '',
+        studyHours: null,
+      },
+    ],
+  });
+  const plan = buildStudyPlans(state, new Date(2026, 11, 22, 20, 30))[0];
+  assert.equal(plan.automaticTarget, true);
+  assert.equal(plan.targetMinutes, 120); // 1 día => 2 h
+  assert.equal(plan.availableMinutes, 30);
+  assert.equal(plan.scheduledMinutes, 30);
+  assert.equal(plan.missingMinutes, 90);
+  assert.equal(plan.status, 'partial');
+  assert.deepEqual(
+    plan.sessions.map((session) => [session.start, session.end]),
+    [['20:30', '21:00']],
+  );
+});
+
+test('buildStudyPlans handles past, today, undated and multiple exams without overlaps', () => {
+  const state = baseState({
+    blocks: [
+      {
+        id: 'pasado',
+        title: 'Examen pasado',
+        type: 'examen',
+        subject: '',
+        day: 7,
+        start: '09:00',
+        end: '10:00',
+        date: '2026-12-20',
+        location: '',
+        notes: '',
+        studyHours: null,
+      },
+      {
+        id: 'hoy',
+        title: 'Examen hoy',
+        type: 'examen',
+        subject: '',
+        day: 2,
+        start: '09:00',
+        end: '10:00',
+        date: '2026-12-22',
+        location: '',
+        notes: '',
+        studyHours: null,
+      },
+      {
+        id: 'sin-fecha',
+        title: 'Examen sin fecha',
+        type: 'examen',
+        subject: '',
+        day: 5,
+        start: '09:00',
+        end: '10:00',
+        date: '',
+        location: '',
+        notes: '',
+        studyHours: null,
+      },
+      {
+        id: 'primero',
+        title: 'Examen de Lengua',
+        type: 'examen',
+        subject: 'Lengua',
+        day: 4,
+        start: '09:00',
+        end: '10:00',
+        date: '2026-12-24',
+        location: '',
+        notes: '',
+        studyHours: 2,
+      },
+      {
+        id: 'segundo',
+        title: 'Examen de Biología',
+        type: 'examen',
+        subject: 'Biología',
+        day: 5,
+        start: '09:00',
+        end: '10:00',
+        date: '2026-12-25',
+        location: '',
+        notes: '',
+        studyHours: 2,
+      },
+    ],
+  });
+  const plans = buildStudyPlans(state, new Date(2026, 11, 22, 10, 0));
+  const byId = Object.fromEntries(plans.map((plan) => [plan.examId, plan]));
+  assert.equal(byId.pasado.status, 'past');
+  assert.equal(byId.hoy.status, 'today');
+  assert.equal(byId['sin-fecha'].status, 'no-date');
+  assert.equal(byId.primero.status, 'full');
+  assert.equal(byId.segundo.status, 'full');
+  assert.equal(byId.segundo.scheduledMinutes, 120);
+
+  const allSessions = plans.flatMap((plan) => plan.sessions);
+  for (let i = 0; i < allSessions.length; i += 1) {
+    for (let j = i + 1; j < allSessions.length; j += 1) {
+      const a = allSessions[i];
+      const b = allSessions[j];
+      if (a.date !== b.date) continue;
+      const overlaps =
+        toMinutesSafe(a.start) < toMinutesSafe(b.end) &&
+        toMinutesSafe(b.start) < toMinutesSafe(a.end);
+      assert.equal(overlaps, false, `Solape entre sesiones el ${a.date}`);
+    }
+  }
+  assert.equal(estimateStudyHours(8), 6);
+  assert.equal(estimateStudyHours(1), 2);
+  assert.equal(estimateStudyHours(30), 8);
+  assert.equal(PLAN_WINDOW.start, '09:00');
 });

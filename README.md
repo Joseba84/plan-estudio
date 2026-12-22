@@ -6,10 +6,11 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 
 ## Qué incluye
 
-- **Horario semanal de lunes a domingo** con cuadrícula horaria (08:00–21:00 por defecto; se amplía automáticamente si añades bloques antes o después).
+- **Horario semanal de lunes a domingo** con navegación por semanas y cuadrícula horaria (08:00–21:00 por defecto; se amplía automáticamente si añades bloques antes o después). La vista **Semana** es la principal; la vista **2 meses** muestra los dos meses siguientes con los exámenes y las sesiones de estudio planificadas, y permite saltar a la semana de cualquier día o sesión.
 - **Bloques editables** de cuatro tipos: clase, examen, actividad y estudio. Las **actividades** son eventos que no son de estudio (por ejemplo, entrenamiento, gimnasio o recados): ocupan horario y quedan visibles para conocer tu tiempo disponible real. Haz clic en cualquier hueco para crear uno, o en un bloque para editarlo o eliminarlo.
 - **Reserva automática de huecos libres:** elige materia (por ejemplo, Física), días y franja horaria. La app rellena con «Estudiar Física» los huecos libres de al menos 45 minutos, teniendo en cuenta todas las clases, exámenes y actividades (incluidos entrenamientos). Si un día tienes clase particular o entrenamiento, ese hueco no se reserva.
-- **Exámenes con fecha opcional** y cuenta atrás («Hoy», «Mañana», «En 8 días»…).
+- **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
+- **Plan de estudio por examen:** calcula cuánto tiempo libre tienes antes del examen (franjas de 09:00 a 21:00) y reparte sesiones de 30–60 minutos en esos huecos, evitando clases, actividades, reservas automáticas y otros exámenes. Te dice cuántas horas objetivo hay, cuántas caben, cuándo estudiar y si falta tiempo; las sesiones sugeridas aparecen también en el calendario semanal y en la vista de dos meses.
 - **Persistencia básica en el navegador:** los bloques, exámenes y ajustes se guardan automáticamente en `localStorage` y siguen ahí al recargar o cerrar la página.
 - **Diseño responsive**, impresión del horario y opción de restablecer el plan de ejemplo.
 - **Sin dependencias ni build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages.
@@ -23,6 +24,16 @@ Al abrir la app por primera vez se carga un ejemplo:
 
 Puedes editar o eliminar cualquier bloque y cambiar la reserva automática desde el panel derecho. Haz clic en un bloque punteado para fijarlo como bloque manual.
 
+### Cómo se calcula el plan de un examen
+
+1. Se toman los días desde hoy hasta el día anterior al examen.
+2. Se descuentan las clases, actividades, exámenes, reservas automáticas y sesiones ya asignadas a otros exámenes.
+3. Se usan las franjas libres entre las 09:00 y las 21:00, con sesiones de 30 a 60 minutos repartidas entre los días disponibles.
+4. Si no indicas horas objetivo, se estiman automáticamente: `mínimo 2 h`, `0,75 h por día restante`, `máximo 8 h`. Puedes fijar otro valor en el formulario del examen.
+5. Si hay menos huecos que horas objetivo, el plan muestra solo lo que cabe e indica cuánto falta.
+
+Los exámenes con fecha son eventos de una sola fecha (no se repiten cada semana); las clases, actividades y bloques de estudio sin fecha sí forman parte de la rutina semanal.
+
 ## Uso local
 
 No necesita instalación. Basta con servir la carpeta:
@@ -34,7 +45,7 @@ python3 -m http.server 4173
 
 ## Pruebas
 
-Las pruebas de la lógica (reserva de huecos, validación, estadísticas, exámenes y normalización de datos) usan el runner de Node:
+Las pruebas de la lógica (reserva de huecos, validación, estadísticas, exámenes, plan de estudio, fechas y normalización de datos) usan el runner de Node:
 
 ```bash
 npm test
