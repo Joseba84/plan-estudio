@@ -200,11 +200,6 @@ svg.svg-sprite {
   transform: translateY(1px);
 }
 
-.btn:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
 .btn .icon {
   width: 17px;
   height: 17px;
@@ -279,11 +274,6 @@ svg.svg-sprite {
   background: var(--surface-2);
   border-color: var(--line);
   color: var(--ink);
-}
-
-.icon-btn:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 /* ---------- Layout ---------- */
@@ -440,12 +430,6 @@ svg.svg-sprite {
   background: var(--surface);
   color: var(--primary);
   box-shadow: 0 1px 3px rgba(39, 35, 28, 0.12);
-}
-
-.view-toggle-btn:focus-visible,
-.btn-today:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 .period-nav {
@@ -928,14 +912,28 @@ svg.svg-sprite {
   cursor: default;
 }
 
+.month-day-num {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
 .month-day:hover {
-  background: var(--primary-soft);
   color: var(--primary);
 }
 
+.month-day:hover .month-day-num {
+  background: var(--primary-soft);
+}
+
 .month-cell.is-outside .month-day:hover {
-  background: transparent;
   color: #6f6859;
+}
+
+.month-cell.is-outside .month-day:hover .month-day-num {
+  background: transparent;
 }
 
 .month-day:focus-visible {
@@ -944,8 +942,11 @@ svg.svg-sprite {
 }
 
 .month-cell.is-today .month-day {
-  background: var(--primary);
   color: #fffdf9;
+}
+
+.month-cell.is-today .month-day-num {
+  background: var(--primary);
 }
 
 .month-events {
@@ -1203,9 +1204,7 @@ svg.svg-sprite {
 .field input:focus,
 .field select:focus,
 .field textarea:focus {
-  outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(47, 91, 79, 0.14);
 }
 
 .field input:disabled,
@@ -1518,11 +1517,6 @@ svg.svg-sprite {
   color: var(--danger);
 }
 
-.plan-session-omit:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
 .plan-restore-btn,
 .auto-restore-btn {
   align-self: flex-start;
@@ -1558,11 +1552,6 @@ svg.svg-sprite {
   background: var(--type-plan-bg);
   border-color: var(--type-plan);
   color: var(--type-plan);
-}
-
-.plan-session-btn:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 .plan-session-time {
@@ -1619,11 +1608,6 @@ svg.svg-sprite {
   background: #fff8f5;
   border-color: var(--type-examen-border);
   box-shadow: 0 6px 14px -10px rgba(180, 72, 59, 0.4);
-}
-
-.exam-item:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 .exam-date-badge {
@@ -1747,11 +1731,6 @@ svg.svg-sprite {
   border-color: var(--line-strong);
 }
 
-.profile-current:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
 .profile-avatar {
   width: 30px;
   height: 30px;
@@ -1836,11 +1815,6 @@ svg.svg-sprite {
   background: var(--surface);
   border-color: var(--line-strong);
   color: var(--ink);
-}
-
-.share-plan-btn:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
 }
 
 .share-plan-btn .icon {
@@ -2565,6 +2539,8 @@ svg.svg-sprite {
 }
 
 :focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
   scroll-margin: 16px;
 }
 
@@ -2605,7 +2581,8 @@ svg.svg-sprite {
 
 .filter-search:focus-within {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(47, 91, 79, 0.14);
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .filter-search .icon {
@@ -3456,14 +3433,6 @@ body.is-dragging-block * {
   color: #9fc4ff;
 }
 
-:root[data-theme="dark"] .filter-search:focus-within,
-:root[data-theme="dark"] .field input:focus,
-:root[data-theme="dark"] .field select:focus,
-:root[data-theme="dark"] .field textarea:focus {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(91, 157, 255, 0.2);
-}
-
 @media (prefers-contrast: more) {
   :root {
     --line: #b9ad98;
@@ -3671,7 +3640,7 @@ body.is-dragging-block * {
 
   .filter-search {
     flex: 1 1 100%;
-    height: 42px;
+    height: 46px;
   }
 
   .filter-search input {
@@ -3681,18 +3650,18 @@ body.is-dragging-block * {
   .filter-select {
     flex: 1 1 calc(50% - 4px);
     max-width: none;
-    height: 42px;
+    height: 44px;
   }
 
   .filter-subjects-btn {
     flex: 1 1 calc(50% - 4px);
     justify-content: center;
-    height: 42px;
+    height: 44px;
   }
 
   .filter-clear {
     flex: 1 1 100%;
-    height: 36px;
+    height: 44px;
   }
 
   .empty-onboarding {
@@ -3707,7 +3676,7 @@ body.is-dragging-block * {
   .empty-onboarding-actions .template-btn,
   .empty-onboarding-actions .btn {
     flex: 1 1 calc(50% - 3px);
-    min-height: 40px;
+    min-height: 44px;
   }
 
   .subjects-modal,
@@ -3761,10 +3730,30 @@ body.is-dragging-block * {
 
   .profile-backup-actions .btn {
     flex: 1 1 100%;
-    min-height: 42px;
+    min-height: 44px;
   }
 
   /* Touch targets of at least 44×44 px */
+  .btn,
+  .type-option-body,
+  .template-btn,
+  .action-sheet-day,
+  .subject-field input {
+    min-height: 44px;
+  }
+
+  .icon-btn,
+  .subject-field input[type="color"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* The switch keeps its 44×26 track inside a 44×44 hit area. */
+  .switch {
+    min-height: 44px;
+    align-items: center;
+  }
+
   .day-checks {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3857,7 +3846,7 @@ body.is-dragging-block * {
 
   .view-toggle-btn {
     flex: 1;
-    min-height: 40px;
+    min-height: 44px;
     font-size: 13px;
   }
 
@@ -3867,16 +3856,19 @@ body.is-dragging-block * {
   }
 
   .period-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
+  /* Long ranges («Diciembre 2026 – Enero 2027») wrap instead of clipping. */
   .period-label {
     font-size: 12.5px;
+    line-height: 1.25;
+    white-space: normal;
   }
 
   .btn-today {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 12px;
   }
 
@@ -3889,9 +3881,17 @@ body.is-dragging-block * {
     overflow-x: visible;
   }
 
-  .calendar,
-  .calendar.calendar--months {
+  .calendar {
     min-width: 0;
+  }
+
+  /* Seven 44 px day columns; narrower screens scroll the months inside the calendar. */
+  .calendar.calendar--months {
+    min-width: calc(7 * 44px + 1px);
+  }
+
+  .calendar-scroll:has(.calendar--months) {
+    overflow-x: auto;
   }
 
   .planner-hint {
@@ -3979,11 +3979,6 @@ body.is-dragging-block * {
   .mobile-day-tab.is-selected .mobile-day-tab-name,
   .mobile-day-tab.is-selected .mobile-day-tab-count {
     color: rgba(255, 253, 249, 0.82);
-  }
-
-  .mobile-day-tab:focus-visible {
-    outline: 3px solid var(--focus-ring);
-    outline-offset: 2px;
   }
 
   .mobile-day-panel {
@@ -4181,7 +4176,7 @@ body.is-dragging-block * {
   }
 
   .mobile-add-btn {
-    min-height: 42px;
+    min-height: 44px;
     margin-top: 10px;
     font-size: 13px;
   }
@@ -4204,16 +4199,27 @@ body.is-dragging-block * {
   }
 
   .month-cell {
+    position: relative;
     min-height: 64px;
     align-items: center;
     gap: 3px;
-    padding: 4px 3px;
+    padding: 31px 3px 4px;
   }
 
+  /* The whole cell, borders included, is the day button; the number keeps its circle. */
   .month-day {
-    width: 24px;
-    height: 24px;
+    position: absolute;
+    inset: 0 -1px -1px 0;
+    width: auto;
+    height: auto;
+    place-items: start center;
+    padding-top: 4px;
+    border-radius: 0;
     font-size: 11px;
+  }
+
+  .month-day:focus-visible {
+    outline-offset: -3px;
   }
 
   .month-cell.is-outside .month-day {
@@ -4320,9 +4326,11 @@ body.is-dragging-block * {
     font-size: 16px;
   }
 
+  .field input,
+  .field select,
   .field input[type="time"],
   .field input[type="date"] {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .modal {
@@ -4440,7 +4448,7 @@ body.is-dragging-block * {
 
   .profile-create-row .btn {
     width: 100%;
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .download-card {
@@ -4472,7 +4480,8 @@ body.is-dragging-block * {
 
 /* Seven columns would drop below 44 px: wrap days into 4 + 3. */
 @media (max-width: 399px) {
-  .mobile-day-strip {
+  .mobile-day-strip,
+  .action-sheet-days {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

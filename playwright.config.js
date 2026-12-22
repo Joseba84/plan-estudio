@@ -12,6 +12,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE_URL || 'http://127.0.0.1:4173',
     locale: 'es-ES',
+    // Fixed timezone; tests also fix the clock (tests/e2e/helpers.js).
+    timezoneId: 'Europe/Madrid',
     trace: 'retain-on-failure',
     launchOptions: executablePath ? { executablePath } : {},
   },

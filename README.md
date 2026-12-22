@@ -64,7 +64,7 @@ Las pruebas unitarias de la lógica usan el runner de Node:
 npm test
 ```
 
-Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize, compartir y accesibilidad: axe-core en claro/oscuro a 360, 390, 768 y 1280 px, objetivos táctiles de 44 px y navegación por teclado) usan Playwright y `@axe-core/playwright`:
+Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize, compartir y accesibilidad: axe-core en claro/oscuro a 360, 390, 768 y 1280 px con diálogos, todos los controles interactivos de al menos 44×44 px a 320, 360, 390, 412 y 720 px y navegación por teclado) usan Playwright y `@axe-core/playwright`. Fijan el reloj (martes 22/12/2026, 09:00) y la zona horaria (`Europe/Madrid`), así que el resultado no depende de la fecha ni la hora reales:
 
 ```bash
 npm install
@@ -113,6 +113,7 @@ El botón **«Compartir plan»** (junto al perfil activo) genera un enlace con e
 - El enlace incluye el nombre del perfil y el plan (bloques, exámenes y reserva automática); no incluye otros perfiles ni datos de la cuenta.
 - Al abrir el enlace, la app muestra una vista previa y permite **crear un perfil nuevo** con ese plan o **sustituir el plan del perfil activo**, previa confirmación.
 - Los enlaces inválidos, incompletos o que al descomprimirse superan 256 KB se rechazan con un aviso y limpian el hash de la URL.
+- Si el plan es demasiado grande para un enlace válido (más de 256 KB sin comprimir o más de 50.000 caracteres), no se genera el enlace y la app sugiere usar «Exportar JSON».
 
 ## Perfiles y persistencia
 

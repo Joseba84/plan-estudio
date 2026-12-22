@@ -862,6 +862,7 @@ export function buildStudyPlans(state, now = new Date()) {
       scheduledMinutes: 0,
       missingMinutes: 0,
       skippedSessionCount: 0,
+      skippedKeys: [],
       skippedMinutes: 0,
       automaticTarget: false,
       daysUntil: null,
@@ -1095,12 +1096,26 @@ export function buildStudyPlans(state, now = new Date()) {
       scheduledMinutes,
       missingMinutes,
       skippedSessionCount: skippedHere.length,
+      skippedKeys: skippedHere.map((session) =>
+        planSessionKey(exam.id, session.date, session.start),
+      ),
       skippedMinutes,
       status,
     });
   }
 
   return plans;
+}
+
+/**
+ * Skipped session keys that still match a session of the current plans. Keys
+ * orphaned by any change (other blocks, auto study, time) are dropped so they
+ * cannot hide a later session that happens to land on the same slot.
+ */
+export function liveSkippedPlanSessions(state, now = new Date()) {
+  return buildStudyPlans(state, now)
+    .flatMap((plan) => plan.skippedKeys)
+    .sort();
 }
 
 export function getUpcomingReminders(state, now = new Date(), horizonDays = 21) {

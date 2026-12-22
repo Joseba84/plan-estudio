@@ -291,7 +291,7 @@
             <span>→</span>
           </p>
 
-          <div class="calendar-scroll" tabindex="0" aria-label="Calendario semanal, desplázate horizontalmente si es necesario">
+          <div class="calendar-scroll" role="region" tabindex="0" aria-label="Calendario semanal, desplázate horizontalmente si es necesario">
             <div class="calendar" id="calendar" role="tabpanel" aria-labelledby="viewWeekBtn"></div>
           </div>
 
@@ -715,6 +715,9 @@
               hidden
             />
           </div>
+          <p class="profile-note-dialog">
+            El archivo JSON es texto legible y no está cifrado: guárdalo en un lugar seguro.
+          </p>
         </div>
         <p class="profile-note-dialog">
           Los perfiles son locales: no sincronizan entre dispositivos ni protegen los datos con

@@ -30,6 +30,7 @@ import {
   normalizeState,
   parseLocalDate,
   examStudyTitle,
+  liveSkippedPlanSessions,
   planSessionKey,
   pruneSkippedPlanSessions,
   startOfMonthDate,
@@ -265,6 +266,9 @@ function resetPlannerViewToToday() {
 }
 
 function persist() {
+  if (state.skippedPlanSessions?.length) {
+    state.skippedPlanSessions = liveSkippedPlanSessions(state);
+  }
   const saved = saveProfileState(activeProfileId, state);
   if (!saved) showToast('No se pudo guardar en este navegador');
   return saved;
@@ -775,6 +779,9 @@ function renderMonthsView(ctx) {
   }
 
   const months = [twoMonthStart, addMonthsDate(twoMonthStart, 1)];
+  // On mobile the whole day cell is the button, so events are decorative dots
+  // and their summary goes into the day's accessible name.
+  const compact = isMobileLayout();
   let html = '<div class="months-view">';
 
   for (const monthDate of months) {
@@ -834,14 +841,26 @@ function renderMonthsView(ctx) {
           : [];
 
       html += `<div class="month-cell${inMonth ? '' : ' is-outside'}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-date="${dateISO}">`;
+      const eventSummary = compact
+        ? [
+            examsInDay.length &&
+              `${examsInDay.length} ${examsInDay.length === 1 ? 'examen' : 'exámenes'}`,
+            sessionsInDay.length &&
+              `${sessionsInDay.length} ${sessionsInDay.length === 1 ? 'sesión' : 'sesiones'} de estudio`,
+          ]
+            .filter(Boolean)
+            .join(', ')
+        : '';
       const dayAriaLabel = inMonth
-        ? `Abrir la semana del ${date.getDate()} de ${monthLong(date)}`
+        ? `Abrir la semana del ${date.getDate()} de ${monthLong(date)}${eventSummary ? `: ${eventSummary}` : ''}`
         : `${date.getDate()} de ${monthLong(date)}`;
-      html += `<button type="button" class="month-day" data-date="${dateISO}" aria-label="${escapeHtml(dayAriaLabel)}"${inMonth ? '' : ' tabindex="-1"'}>${date.getDate()}</button>`;
+      html += `<button type="button" class="month-day" data-date="${dateISO}" aria-label="${escapeHtml(dayAriaLabel)}"${inMonth ? '' : ' tabindex="-1"'}><span class="month-day-num">${date.getDate()}</span></button>`;
       html += '<div class="month-events">';
 
       for (const event of visibleEvents) {
-        if (event.kind === 'exam') {
+        if (compact) {
+          html += `<span class="month-event month-event--${event.kind}"></span>`;
+        } else if (event.kind === 'exam') {
           const block = event.block;
           const label = `Examen ${block.subject || block.title}`;
           html += `<button type="button" class="month-event month-event--exam" data-exam-id="${escapeHtml(block.id)}" title="${escapeHtml(`Examen: ${block.title} · ${formatTimeRange(block.start, block.end)}`)}" aria-label="${escapeHtml(`${label}, ${formatTimeRange(block.start, block.end)}`)}"><span class="month-event-title">${escapeHtml(label)}</span> <span class="month-event-time">${escapeHtml(block.start)}</span></button>`;
@@ -1361,9 +1380,7 @@ function renderPlanCard(ctx) {
               })
               .join('')}</ul>`
           : '';
-      const skippedForExam = (state.skippedPlanSessions || []).filter((key) =>
-        key.startsWith(`${plan.examId}|`),
-      ).length;
+      const skippedForExam = plan.skippedSessionCount;
       const restoreHtml =
         skippedForExam > 0
           ? `<button type="button" class="link-btn plan-restore-btn" data-restore-plan-exam="${escapeHtml(plan.examId)}">Restaurar ${skippedForExam} ${
@@ -2278,8 +2295,12 @@ async function openShareDialog() {
     const url = buildShareUrl(payload);
     renderShareDialogShare(profile, url);
     if (!shareDialog.open) shareDialog.showModal();
-  } catch {
-    showToast('No se pudo preparar el enlace para compartir');
+  } catch (error) {
+    showToast(
+      error instanceof SharePayloadTooLargeError
+        ? `${error.message}; usa «Exportar JSON» en Perfiles`
+        : 'No se pudo preparar el enlace para compartir',
+    );
   }
 }
 

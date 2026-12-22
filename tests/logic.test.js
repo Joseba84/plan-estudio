@@ -26,6 +26,7 @@ import {
   getWeekDateISOs,
   getWeekStats,
   layoutBlocks,
+  liveSkippedPlanSessions,
   normalizeState,
   parseLocalDate,
   planSessionKey,
@@ -840,6 +841,51 @@ test('pruneSkippedPlanSessions drops stale keys when an exam is rescheduled or d
   assert.equal(clean.sessions.length, stale.sessions.length + 1);
 });
 
+test('liveSkippedPlanSessions drops keys orphaned by changes to other blocks', () => {
+  const now = new Date(2026, 11, 22, 8, 0);
+  const exam = {
+    id: 'ex1',
+    title: 'Examen de Química',
+    type: 'examen',
+    subject: 'Química',
+    day: 3,
+    start: '09:00',
+    end: '10:30',
+    date: '2026-12-30',
+    location: '',
+    notes: '',
+    studyHours: 2,
+    studyWindowStart: '16:00',
+    studyWindowEnd: '18:00',
+    maxDailyMinutes: 60,
+  };
+  const autoStudy = { ...DEFAULT_STATE.autoStudy, enabled: false };
+  const first = buildStudyPlans({ blocks: [exam], autoStudy }, now)[0].sessions[0];
+  const key = planSessionKey('ex1', first.date, first.start);
+  const skipped = [key, 'examen-borrado|2026-12-23|10:00'];
+
+  // Keys of deleted exams go; the key of a session still planned stays.
+  assert.deepEqual(liveSkippedPlanSessions({ blocks: [exam], autoStudy, skippedPlanSessions: skipped }, now), [key]);
+
+  // A new class over that slot moves the session, so its key is orphaned.
+  const busy = {
+    id: 'clase-nueva',
+    title: 'Clase nueva',
+    type: 'clase',
+    subject: '',
+    day: weekdayFromISO(first.date),
+    start: '16:00',
+    end: '18:00',
+    location: '',
+    notes: '',
+  };
+  const changed = { blocks: [exam, busy], autoStudy, skippedPlanSessions: skipped };
+  assert.deepEqual(liveSkippedPlanSessions(changed, now), []);
+  const plan = buildStudyPlans(changed, now)[0];
+  assert.equal(plan.skippedSessionCount, 0);
+  assert.deepEqual(plan.skippedKeys, []);
+});
+
 test('normalizeState caps free texts and long ids without dropping blocks', () => {
   const normalized = normalizeState({
     blocks: [
@@ -1038,4 +1084,41 @@ test('share payload rejects links that inflate beyond 256 KB', async () => {
   const fits = JSON.stringify({ v: 1, name: 'Justo', plan: { blocks: [], padding: 'a'.repeat(200 * 1024) } });
   const fitsPayload = `z.${zlib.deflateRawSync(Buffer.from(fits)).toString('base64url')}`;
   assert.equal((await decodeSharePayload(fitsPayload)).profileName, 'Justo');
+});
+
+test('share links are refused when they could not be opened again', async () => {
+  const autoStudy = { ...DEFAULT_STATE.autoStudy, enabled: false };
+  const studyBlock = (index, notes) => ({
+    id: `b${index}`,
+    title: 'Bloque',
+    type: 'estudio',
+    day: (index % 7) + 1,
+    start: '10:00',
+    end: '11:00',
+    notes,
+  });
+  const refused = (error) => {
+    assert.ok(error instanceof SharePayloadTooLargeError);
+    assert.match(error.message, /demasiado grande para compartirlo/);
+    return true;
+  };
+
+  // More than 256 KB of JSON.
+  const big = { blocks: Array.from({ length: 700 }, (_, i) => studyBlock(i, 'n'.repeat(300))), autoStudy };
+  await assert.rejects(() => encodeSharePayload('Grande', big), refused);
+
+  // Under 256 KB, but too random to compress below the 50,000-character link cap.
+  let seed = 7;
+  const noise = () =>
+    Array.from({ length: 300 }, () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed % 36).toString(36);
+    }).join('');
+  const noisy = { blocks: Array.from({ length: 300 }, (_, i) => studyBlock(i, noise())), autoStudy };
+  assert.ok(JSON.stringify(normalizeState(noisy)).length < 256 * 1024);
+  await assert.rejects(() => encodeSharePayload('Ruido', noisy), refused);
+
+  // A regular plan still produces a link that opens.
+  const payload = await encodeSharePayload('Normal', clone(DEFAULT_STATE));
+  assert.equal((await decodeSharePayload(payload)).profileName, 'Normal');
 });

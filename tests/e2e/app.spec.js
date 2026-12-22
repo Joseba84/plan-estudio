@@ -2,25 +2,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { decodeSharePayload } from '../../sharing.js';
-
-function isoPlusDays(days) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function futureWeekdayISO(targetJsDay, minDays = 5) {
-  const now = new Date();
-  let delta = (targetJsDay - now.getDay() + 7) % 7;
-  while (delta < minDays) delta += 7;
-  return isoPlusDays(delta);
-}
-
-async function freshPage(page) {
-  await page.goto('./');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'networkidle' });
-}
+import { freshPage, futureWeekdayISO, isoPlusDays, readActiveState } from './helpers.js';
 
 async function setFormDays(page, days) {
   const boxes = page.locator('#fDays input[type="checkbox"]');
@@ -31,13 +13,6 @@ async function setFormDays(page, days) {
     if (days.includes(value)) await box.check();
     else await box.uncheck();
   }
-}
-
-async function readActiveState(page) {
-  return page.evaluate(() => {
-    const activeId = localStorage.getItem('plan-estudio-active-profile-v1');
-    return JSON.parse(localStorage.getItem('plan-estudio-data-v1:' + activeId));
-  });
 }
 
 async function createActivity(page, { title, days, start = '10:00', end = '11:00', reminder = '', subject = '', location = '' }) {
@@ -157,7 +132,7 @@ test('evento multidía: editar y eliminar todos los días a la vez', async ({ pa
 
 test('recordatorios locales programados con notificación', async ({ page, context }) => {
   await context.grantPermissions(['notifications']);
-  await page.clock.install({ time: new Date(2026, 11, 22, 9, 48, 0) });
+  await page.clock.install({ time: new Date('2026-12-22T09:48:00+01:00') });
   await page.addInitScript(() => {
     window.__notifications = [];
     if (typeof window.Notification === 'undefined') {
@@ -628,6 +603,26 @@ test('examen: reprogramarlo o eliminarlo limpia sus sesiones omitidas', async ({
   const state = await readActiveState(page);
   expect(state.blocks.some((block) => block.type === 'examen')).toBe(false);
   expect(state.skippedPlanSessions).toEqual([]);
+});
+
+test('sesiones omitidas: cambiar otro bloque no deja «Restaurar» huérfano', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoEnabled').uncheck();
+  await page.locator('#addExamBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await fillExamPlan(page, { title: 'Examen de Química', subject: 'Química', date: isoPlusDays(10) });
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await omitFirstPlanSession(page);
+  const [key] = (await readActiveState(page)).skippedPlanSessions;
+  const date = key.split('|')[1];
+
+  // An activity over that day's whole study window moves the session elsewhere.
+  const jsDay = new Date(`${date}T00:00:00Z`).getUTCDay();
+  await createActivity(page, { title: 'Prácticas', days: [jsDay === 0 ? 7 : jsDay], start: '09:00', end: '16:00' });
+  await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
+  expect((await readActiveState(page)).skippedPlanSessions).toEqual([]);
+  await expect(page.locator('.plan-summary')).not.toContainText('omitida');
 });
 
 test('reserva automática: la materia se guarda sin espacios sobrantes', async ({ page }) => {

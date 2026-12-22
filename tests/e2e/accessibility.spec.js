@@ -1,17 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-
-function isoPlusDays(days) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-async function freshPage(page) {
-  await page.goto('./');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: 'networkidle' });
-}
+import { freshPage, isoPlusDays } from './helpers.js';
 
 async function createExamWithPlan(page) {
   await page.locator('#addExamBtn').click();
@@ -44,21 +33,30 @@ const AXE_VIEWPORTS = [
   { width: 1280, height: 800 },
 ];
 
-async function expectNoAxeViolations(page, label) {
-  for (const view of ['week', 'twoMonths']) {
-    if (view === 'twoMonths') {
-      await page.locator('#viewMonthsBtn').click();
-      await expect(page.locator('.months-view')).toBeVisible();
-    }
-    const results = await new AxeBuilder({ page }).analyze();
-    const summary = results.violations.map((violation) => ({
-      id: violation.id,
-      impact: violation.impact,
-      targets: violation.nodes.slice(0, 5).map((node) => node.target.join(' ')),
-    }));
-    expect(summary, `${label} ${view}`).toEqual([]);
-  }
+async function expectNoAxe(page, label) {
+  const results = await new AxeBuilder({ page }).analyze();
+  const summary = results.violations.map((violation) => ({
+    id: violation.id,
+    impact: violation.impact,
+    targets: violation.nodes.slice(0, 5).map((node) => node.target.join(' ')),
+  }));
+  expect(summary, label).toEqual([]);
 }
+
+async function expectNoAxeViolations(page, label) {
+  await expectNoAxe(page, `${label} week`);
+  await page.locator('#viewMonthsBtn').click();
+  await expect(page.locator('.months-view')).toBeVisible();
+  await expectNoAxe(page, `${label} twoMonths`);
+}
+
+const AXE_DIALOGS = [
+  ['#addBtn', '#blockDialog', '#cancelBtn'],
+  ['#profileMenuBtn', '#profileDialog', '#closeProfileDialog'],
+  ['#subjectsBtn', '#subjectsDialog', '#closeSubjectsDialog'],
+  ['#guideBtn', '#guideDialog', '#closeGuideDialog'],
+  ['#sharePlanBtn', '#shareDialog', '#closeShareDialog'],
+];
 
 for (const colorScheme of ['light', 'dark']) {
   test(`axe: inicio y vista 2 meses sin violaciones (${colorScheme})`, async ({ page }) => {
@@ -73,71 +71,161 @@ for (const colorScheme of ['light', 'dark']) {
       await expectNoAxeViolations(page, `${colorScheme} ${viewport.width}px`);
     }
 
-    // Con un examen: lista de exámenes, plan de estudio y sesiones en ambas vistas.
+    // Con un examen: lista de exámenes, plan de estudio, sesiones y diálogos.
     await createExamWithPlan(page);
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.reload({ waitUntil: 'networkidle' });
       await expectNoAxeViolations(page, `${colorScheme} ${width}px con examen`);
+      await page.locator('#viewWeekBtn').click();
+      for (const [opener, dialog, close] of AXE_DIALOGS) {
+        await page.locator(opener).click();
+        await page.waitForSelector(`${dialog}[open]`);
+        await expectNoAxe(page, `${colorScheme} ${width}px ${dialog}`);
+        await page.locator(close).click();
+        await page.waitForSelector(dialog, { state: 'hidden' });
+      }
     }
   });
 }
 
-test('móvil: objetivos táctiles de al menos 44×44 px y sin scroll horizontal', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await freshPage(page);
-  await createExamWithPlan(page);
+// Visible interactive controls of the open dialog (or the page) smaller than 44×44 px.
+function controlsUnder44(page) {
+  return page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open]');
+    const selector =
+      'button, a[href], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+    return [...(dialog || document).querySelectorAll(selector)]
+      .filter((el) => (dialog || !el.closest('dialog')) && !el.matches('.calendar-scroll'))
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .filter(
+        ({ el, rect }) =>
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.bottom + window.scrollY > 0 && // skip link parked off-screen
+          getComputedStyle(el).visibility !== 'hidden' &&
+          (rect.width < 44 || rect.height < 44),
+      )
+      .map(({ el, rect }) => {
+        const name = el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`;
+        return `${name} ${Math.round(rect.width * 10) / 10}×${Math.round(rect.height * 10) / 10}`;
+      });
+  });
+}
 
-  for (const width of [320, 360, 390, 412, 720]) {
-    await page.setViewportSize({ width, height: 740 });
-    await page.reload({ waitUntil: 'networkidle' });
-    await expect(page.locator('.mobile-day-tab')).toHaveCount(7);
+// Every listed group must be visible (so a missing control fails the test) and no
+// visible control, listed or not, may be smaller than 44×44 px or scroll the page.
+async function expectTouchTargets(page, label, groups) {
+  for (const group of groups) {
+    await expect(page.locator(group).first(), `${label}: falta ${group}`).toBeVisible();
+  }
+  expect(await controlsUnder44(page), label).toEqual([]);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, `${label}: scroll horizontal`).toBeLessThanOrEqual(0);
+}
 
-    const measure = (selectors) =>
-      page.evaluate((list) => {
-        const tooSmall = [];
-        let measured = 0;
-        for (const selector of list) {
-          for (const el of document.querySelectorAll(selector)) {
-            const rect = el.getBoundingClientRect();
-            if (rect.width === 0 && rect.height === 0) continue;
-            measured += 1;
-            if (rect.width < 44 || rect.height < 44) {
-              tooSmall.push(`${selector} ${Math.round(rect.width * 10) / 10}×${Math.round(rect.height * 10) / 10}`);
-            }
-          }
-        }
-        return { measured, tooSmall };
-      }, selectors);
+async function openDialog(page, opener, dialog) {
+  await page.locator(opener).first().click();
+  await page.waitForSelector(`${dialog}[open]`);
+}
 
-    const controls = await measure([
-      '.mobile-day-tab',
-      '#autoDays input',
-      '.plan-session-omit',
-      '.plan-edit-btn',
+async function closeDialog(page, closer, dialog) {
+  await page.locator(closer).first().click();
+  await page.waitForSelector(dialog, { state: 'hidden' });
+}
+
+for (const width of [320, 360, 390, 412, 720]) {
+  test(`móvil ${width}px: todos los controles miden al menos 44×44 px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await freshPage(page);
+    await createExamWithPlan(page);
+
+    await expectTouchTargets(page, 'semana', [
+      '#profileMenuBtn', '#sharePlanBtn', '#viewWeekBtn', '#viewMonthsBtn', '#prevPeriodBtn',
+      '#nextPeriodBtn', '#todayBtn', '#searchInput', '#filterType', '#filterSubject',
+      '#subjectsBtn', '.mobile-day-tab', '.mobile-block', '.mobile-add-btn', '.exam-item',
+      '#addExamBtn', '.plan-session-btn', '.plan-session-omit', '.plan-edit-btn',
+      '#autoEnabled', '#autoSubject', '#autoDays input', '#autoStart', '#autoEnd',
       '.footer-actions .link-btn',
     ]);
-    expect(controls.tooSmall, `${width}px`).toEqual([]);
-    expect(controls.measured).toBeGreaterThanOrEqual(7 + 7 + 2 + 4);
 
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(overflow, `scroll horizontal a ${width}px`).toBeLessThanOrEqual(0);
+    await page.locator('#searchInput').fill('Historia');
+    await expectTouchTargets(page, 'filtros activos', ['#clearFiltersBtn']);
+    await page.locator('#clearFiltersBtn').click();
 
-    await page.locator('.mobile-add-btn').click();
-    await page.waitForSelector('#blockDialog[open]');
-    const dialog = await measure(['#fDays input']);
-    expect(dialog.tooSmall, `diálogo ${width}px`).toEqual([]);
-    expect(dialog.measured).toBe(7);
-    const dialogOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(dialogOverflow).toBeLessThanOrEqual(0);
-    await page.locator('#cancelBtn').click();
-    await page.waitForSelector('#blockDialog', { state: 'hidden' });
-  }
-});
+    await page.locator('#viewMonthsBtn').click();
+    await expectTouchTargets(page, '2 meses', ['.month-day']);
+    // The two-month range wraps instead of being clipped.
+    const label = await page.locator('#periodLabel').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(label, 'etiqueta del periodo recortada').toBeLessThanOrEqual(0);
+    await page.locator('#viewWeekBtn').click();
+
+    await openDialog(page, '.mobile-add-btn', '#blockDialog');
+    await expectTouchTargets(page, 'nuevo bloque', [
+      '#closeDialog', '.type-option input', '#fTitle', '#fSubject', '#fLocation', '#fDays input',
+      '#fStart', '#fEnd', '#fReminder', '#fNotes', '#saveBtn', '#cancelBtn',
+    ]);
+    await closeDialog(page, '#cancelBtn', '#blockDialog');
+
+    await openDialog(page, '.plan-edit-btn', '#blockDialog');
+    await expectTouchTargets(page, 'editar examen', [
+      '#fDate', '#fStudyHours', '#fStudyWindowStart', '#fStudyWindowEnd', '#fMaxDaily',
+      '#deleteBlockBtn',
+    ]);
+    await closeDialog(page, '#cancelBtn', '#blockDialog');
+
+    await page.locator('.plan-session-btn').first().click();
+    await openDialog(page, '.mobile-block--plan', '#planSessionDialog');
+    await expectTouchTargets(page, 'sesión del plan', ['[data-plan-session-action="omit"]']);
+    await closeDialog(page, '[data-plan-session-action="cancel"]', '#planSessionDialog');
+
+    // Long press on the Monday class opens the action sheet.
+    await page.locator('.mobile-day-tab').first().click();
+    const classBlock = page.locator('.mobile-block--clase').first();
+    await classBlock.scrollIntoViewIfNeeded();
+    const box = await classBlock.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+    await page.waitForSelector('#blockActionsDialog[open]');
+    await expectTouchTargets(page, 'acciones', ['[data-block-action="duplicate"]']);
+    await page.locator('[data-block-action="move"]').click();
+    await expectTouchTargets(page, 'mover de día', ['.action-sheet-day']);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+
+    await openDialog(page, '#profileMenuBtn', '#profileDialog');
+    await expectTouchTargets(page, 'perfiles', [
+      '#closeProfileDialog', '.profile-select-btn', '.profile-delete-btn', '#newProfileName',
+      '#createProfileBtn', '#exportProfileBtn', '#importProfileBtn',
+    ]);
+    await closeDialog(page, '#closeProfileDialog', '#profileDialog');
+
+    await openDialog(page, '#subjectsBtn', '#subjectsDialog');
+    await expectTouchTargets(page, 'materias', [
+      '#closeSubjectsDialog', '[data-subject-color]', '[data-subject-tag]', '.subject-reset-btn',
+    ]);
+    await closeDialog(page, '#closeSubjectsDialog', '#subjectsDialog');
+
+    await openDialog(page, '#guideBtn', '#guideDialog');
+    await expectTouchTargets(page, 'guía', ['#closeGuideDialog']);
+    await closeDialog(page, '#closeGuideDialog', '#guideDialog');
+
+    await openDialog(page, '#sharePlanBtn', '#shareDialog');
+    await expectTouchTargets(page, 'compartir', [
+      '#closeShareDialog', '#shareLinkInput', '[data-share-action="copy"]',
+    ]);
+    await closeDialog(page, '#closeShareDialog', '#shareDialog');
+
+    // A new empty profile shows the onboarding templates.
+    await openDialog(page, '#profileMenuBtn', '#profileDialog');
+    await page.locator('#newProfileName').fill('Vacío');
+    await page.locator('#createProfileBtn').click();
+    await page.waitForSelector('#profileDialog', { state: 'hidden' });
+    await expectTouchTargets(page, 'perfil vacío', ['.template-btn', '#emptyAddBtn']);
+  });
+}
 
 test('móvil: pestañas de días con flechas, foco conservado y tabpanel', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -283,4 +371,33 @@ test('guardar o eliminar un bloque devuelve el foco a la agenda, no a BODY', asy
   active = await activeElementInfo(page);
   expect(active.tag).not.toBe('BODY');
   expect(active.mobileDate).toBe(mondayDate);
+});
+
+test('campos, filtros y enlace de salto usan el anillo de foco opaco del proyecto', async ({ page }) => {
+  await freshPage(page);
+  const ring = (selector) =>
+    page.locator(selector).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`;
+    });
+  const projectRing = '3px solid rgb(47, 91, 79)';
+
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skip-link')).toBeFocused();
+  expect(await ring('.skip-link')).toBe(projectRing);
+
+  await page.locator('#searchInput').focus();
+  expect(await ring('.filter-search')).toBe(projectRing);
+  for (const selector of ['#filterType', '#filterSubject', '#subjectsBtn']) {
+    await page.locator(selector).focus();
+    expect(await ring(selector), selector).toBe(projectRing);
+  }
+
+  await page.locator('#addBtn').focus();
+  await page.keyboard.press('Enter');
+  await waitForBlockDialogFocus(page);
+  for (const selector of ['#fTitle', '#fStart', '#fReminder', '#fNotes']) {
+    await page.locator(selector).focus();
+    expect(await ring(selector), selector).toBe(projectRing);
+  }
 });

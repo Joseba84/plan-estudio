@@ -36,10 +36,12 @@ async function deflateBytes(bytes) {
 
 // A short link can inflate to megabytes, so decompression stops past this size.
 const MAX_SHARE_JSON_BYTES = 256 * 1024;
+// Longest #plan= payload accepted when opening a link.
+const MAX_SHARE_PAYLOAD_CHARS = 50000;
 
 export class SharePayloadTooLargeError extends Error {
-  constructor() {
-    super('El plan compartido es demasiado grande para abrirlo');
+  constructor(message = 'El plan compartido es demasiado grande para abrirlo') {
+    super(message);
     this.name = 'SharePayloadTooLargeError';
   }
 }
@@ -75,15 +77,22 @@ export async function encodeSharePayload(profileName, planState) {
     plan: normalized,
   };
   const bytes = new TextEncoder().encode(JSON.stringify(data));
+  // Never hand out a link that decodeSharePayload would reject.
+  const tooLarge = () =>
+    new SharePayloadTooLargeError('El plan es demasiado grande para compartirlo por enlace');
+  if (bytes.length > MAX_SHARE_JSON_BYTES) throw tooLarge();
+  let payload = null;
   try {
     const compressed = await deflateBytes(bytes);
     if (compressed && compressed.length < bytes.length) {
-      return `z.${bytesToBase64Url(compressed)}`;
+      payload = `z.${bytesToBase64Url(compressed)}`;
     }
   } catch {
     // Si el navegador no comprime, se usa el formato sin comprimir.
   }
-  return `u.${bytesToBase64Url(bytes)}`;
+  payload ??= `u.${bytesToBase64Url(bytes)}`;
+  if (payload.length > MAX_SHARE_PAYLOAD_CHARS) throw tooLarge();
+  return payload;
 }
 
 function normalizeProfileNameForShare(value) {
@@ -91,7 +100,7 @@ function normalizeProfileNameForShare(value) {
 }
 
 export async function decodeSharePayload(payload) {
-  if (typeof payload !== 'string' || payload.length === 0 || payload.length > 50000) {
+  if (typeof payload !== 'string' || payload.length === 0 || payload.length > MAX_SHARE_PAYLOAD_CHARS) {
     throw new Error('Enlace de plan inválido');
   }
   const dotIndex = payload.indexOf('.');
