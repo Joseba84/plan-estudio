@@ -1288,7 +1288,7 @@ function planSummary(plan) {
   }
   if (plan.status === 'past') {
     return {
-      text: 'El examen ya ha pasado: no quedan días previos para planificar estudio.',
+      text: 'El examen ya ha pasado: no quedan días previos para planificar estudio. Cambia la fecha del examen si quieres planificar estudio.',
       className: 'plan-summary is-warning',
     };
   }
@@ -1928,7 +1928,9 @@ function setFormValues(source) {
 
 // A saved exam's card shows its plan and a generate/regenerate action; new
 // exams (or blocks turned into one) get the "Generar plan de estudio" switch.
-function renderExamPlanField(exam) {
+// After a plan action, `result` leads the summary if it made sessions (else
+// the summary says why); #examPlanStatus is a status region inside the card.
+function renderExamPlanField(exam, result = '') {
   studyPlanSwitch.hidden = Boolean(exam);
   examPlanBtn.hidden = !exam;
   const plan = exam && findExamPlan(exam.id);
@@ -1941,10 +1943,10 @@ function renderExamPlanField(exam) {
           : 'Reparte sesiones de estudio en tus huecos libres antes del examen.',
         className: 'type-hint',
       };
-  examPlanStatus.textContent = summary.text;
+  examPlanStatus.textContent =
+    result && plan.sessions.length ? `${result}. ${summary.text}` : summary.text;
   examPlanStatus.className = summary.className;
   examPlanBtn.textContent = plan ? 'Regenerar plan' : 'Generar plan';
-  return plan;
 }
 
 function openBlockDialog({ mode = 'create', block = null, prefill = null } = {}) {
@@ -3533,13 +3535,14 @@ function saveBlockForm({ planButton = false } = {}) {
   }
 
   if (planButton) {
-    // The card stays open (focus on the button) and shows the new plan; the
-    // page behind renders on close, so focus can return to the card's opener.
+    // The card stays open (focus on the button) and reports the new plan in
+    // its status region (a toast would sit behind the modal card); the page
+    // behind renders on close, so focus can return to the card's opener.
     pageStale = true;
-    const plan = renderExamPlanField({ id: editingId });
-    // Without sessions (past exam, no free slots…) say why, not "generado".
-    if (plan.sessions.length === 0) showToast(planSummary(plan).text);
-    else showToast(regenerating ? 'Plan de estudio regenerado' : 'Plan de estudio generado');
+    renderExamPlanField(
+      { id: editingId },
+      regenerating ? 'Plan de estudio regenerado' : 'Plan de estudio generado',
+    );
     return;
   }
   closeBlockDialog();

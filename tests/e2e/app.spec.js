@@ -2,7 +2,13 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { decodeSharePayload } from '../../sharing.js';
-import { freshPage, futureWeekdayISO, isoPlusDays, readActiveState } from './helpers.js';
+import {
+  expectCardStatus,
+  freshPage,
+  futureWeekdayISO,
+  isoPlusDays,
+  readActiveState,
+} from './helpers.js';
 
 async function setFormDays(page, days) {
   const boxes = page.locator('#fDays input[type="checkbox"]');
@@ -653,11 +659,10 @@ test('ficha del examen: crear sin plan y generarlo después (semana, 2 meses y r
   await expect(page.locator('#examPlanStatus')).toHaveText('Este examen aún no tiene plan de estudio.');
   await expect(page.locator('#examPlanBtn')).toHaveText('Generar plan');
   await page.locator('#examPlanBtn').click();
-  await expect(page.locator('#toast')).toContainText('Plan de estudio generado');
   // The card stays open and shows the new plan; a later save keeps it on.
   await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
+  await expectCardStatus(page, 'Plan de estudio generado. 2 h objetivo');
   await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
-  await expect(page.locator('#examPlanStatus')).toContainText('2 h objetivo');
   await page.locator('#saveBtn').click();
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
 
@@ -721,9 +726,8 @@ test('ficha del examen: regenerar plan con confirmación cancelada y aceptada', 
   page.removeAllListeners('dialog');
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#examPlanBtn').click();
-  await expect(page.locator('#toast')).toContainText('Plan de estudio regenerado');
   await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
-  await expect(page.locator('#examPlanStatus')).toContainText('3 h objetivo');
+  await expectCardStatus(page, 'Plan de estudio regenerado. 3 h objetivo');
   await expect(page.locator('#examPlanStatus')).not.toContainText('omitida');
   await expect(page.locator('#examPlanStatus')).toHaveClass(/is-ok/);
   await expect(page.locator('#examPlanBtn')).toBeFocused();
@@ -756,7 +760,7 @@ test('ficha del examen: regenerar conserva las sesiones omitidas de otro examen'
   await page.waitForSelector('#blockDialog[open]');
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#examPlanBtn').click();
-  await expect(page.locator('#toast')).toContainText('Plan de estudio regenerado');
+  await expectCardStatus(page, 'Plan de estudio regenerado');
   state = await readActiveState(page);
   expect(state.skippedPlanSessions).toEqual(physicsKeys);
 });
@@ -772,8 +776,9 @@ test('ficha del examen: generar el plan de un examen pasado explica que no hay d
   await page.locator('.exam-item').click();
   await page.waitForSelector('#blockDialog[open]');
   await page.locator('#examPlanBtn').click();
-  const pastText = 'El examen ya ha pasado: no quedan días previos para planificar estudio.';
-  await expect(page.locator('#toast')).toHaveText(pastText);
+  const pastText =
+    'El examen ya ha pasado: no quedan días previos para planificar estudio. Cambia la fecha del examen si quieres planificar estudio.';
+  await expectCardStatus(page, pastText);
   await expect(page.locator('#examPlanStatus')).toHaveText(pastText);
   await expect(page.locator('#examPlanStatus')).toHaveClass(/is-warning/);
   await page.locator('#cancelBtn').click();

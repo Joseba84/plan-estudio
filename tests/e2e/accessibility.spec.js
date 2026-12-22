@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { freshPage, isoPlusDays } from './helpers.js';
+import { expectCardStatus, freshPage, isoPlusDays } from './helpers.js';
 
 async function createExamWithPlan(page) {
   await page.locator('#addExamBtn').click();
@@ -526,11 +526,11 @@ test('ficha del examen: generar el plan con el teclado y foco visible', async ({
   );
   expect(await ring('#examPlanBtn')).toBe(projectRing);
   await page.keyboard.press('Enter');
-  // The card stays open with the new plan and focus on its button.
-  await expect(page.locator('#toast')).toContainText('Plan de estudio generado');
+  // The card stays open with the new plan, announced by its status region,
+  // and focus on its button.
+  await expectCardStatus(page, 'Plan de estudio generado.');
   await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
   await expect(page.locator('#examPlanBtn')).toBeFocused();
-  await expect(page.locator('#examPlanStatus')).toContainText('objetivo');
   await page.keyboard.press('Escape');
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
   await expect(page.locator('.plan-session-btn').first()).toBeVisible();

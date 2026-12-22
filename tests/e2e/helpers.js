@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+
 // Shared E2E helpers. Pages run on a fixed clock (Tuesday 22 Dec 2026, 09:00) in
 // the Europe/Madrid timezone set in playwright.config.js, so study plans and
 // dates are the same whatever the real date, hour or machine timezone.
@@ -29,4 +31,19 @@ export async function readActiveState(page) {
     const activeId = localStorage.getItem('plan-estudio-active-profile-v1');
     return JSON.parse(localStorage.getItem('plan-estudio-data-v1:' + activeId));
   });
+}
+
+// Plan actions report in the open exam card's status region: announced, visible
+// on top of the modal card and not duplicated by the page's toast behind it.
+export async function expectCardStatus(page, text) {
+  const status = page.locator('#blockDialog').getByRole('status');
+  await expect(status).toContainText(text);
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  await status.scrollIntoViewIfNeeded();
+  const onTop = await status.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  });
+  expect(onTop, 'estado del plan tapado').toBe(true);
+  await expect(page.locator('#toast')).not.toContainText(text);
 }
