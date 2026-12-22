@@ -772,3 +772,51 @@ test('diálogo de bloque: Guardar y Cancelar visibles sin desplazar y el foco nu
     }
   }
 });
+
+test('validación: el aviso de error se ve sin quedar tapado y el foco sigue en el campo', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await freshPage(page);
+  const cases = [
+    { name: 'sin título', field: '#fTitle', message: 'El título es obligatorio.' },
+    { name: 'sin días', field: '#fDays input[value="1"]', message: 'Selecciona al menos un día.' },
+  ];
+  for (const [width, height] of [[1280, 800], [720, 800], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    for (const { name, field, message } of cases) {
+      const label = `${width}×${height} ${name}`;
+      await page.locator(width > 720 ? '#addBtn' : '.mobile-add-btn').click();
+      await waitForBlockDialogFocus(page);
+      if (name === 'sin días') {
+        await page.locator('#fTitle').fill('Tutoría');
+        for (const box of await page.locator('#fDays input:checked').all()) await box.uncheck();
+      }
+      await page.locator('#saveBtn').click();
+
+      const error = page.locator('#formError');
+      await expect(error, label).toHaveText(message);
+      const placement = await error.evaluate((el) => {
+        const dialog = document.querySelector('#blockDialog').getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { inDialog: r.top >= dialog.top && r.bottom <= dialog.bottom, onTop: el.contains(hit) };
+      });
+      expect(placement, label).toEqual({ inDialog: true, onTop: true });
+
+      // Focus and the invalid state stay on the field, which is not covered either.
+      await expect(page.locator(field), label).toBeFocused();
+      if (name === 'sin título') await expect(page.locator('#fTitle')).toHaveAttribute('aria-invalid', 'true');
+      else await expect(page.locator('#fDays')).toHaveClass(/is-invalid/);
+      const fieldClear = await page.locator(field).evaluate((el) => {
+        const bar = document.querySelector('.modal-actions').getBoundingClientRect();
+        const dialog = document.querySelector('#blockDialog').getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return r.top >= dialog.top && r.bottom <= bar.top + 1;
+      });
+      expect(fieldClear, `${label}: campo tapado`).toBe(true);
+      await expect(page.locator('#blockDialog')).toBeVisible();
+
+      await page.locator('#cancelBtn').click();
+      await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    }
+  }
+});

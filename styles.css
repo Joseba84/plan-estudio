@@ -2534,6 +2534,7 @@ svg.svg-sprite {
   bottom: 0;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin: 8px 0 -24px;
@@ -2544,6 +2545,13 @@ svg.svg-sprite {
 
 .modal-spacer {
   flex: 1;
+}
+
+/* The validation notice is the first row of the sticky actions, so it is never
+   scrolled out of view or covered while the invalid field keeps the focus. */
+.modal-actions .form-error {
+  flex: 1 0 100%;
+  margin: 0;
 }
 
 /* ---------- Toast ---------- */
