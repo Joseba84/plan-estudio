@@ -3195,13 +3195,25 @@ body.is-dragging-block * {
     linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 0, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
 }
 
-:root[data-theme="dark"] .day-check span,
-:root[data-theme="dark"] .mobile-day-tab {
+:root[data-theme="dark"] .day-check input:not(:checked) + span,
+:root[data-theme="dark"] .mobile-day-tab:not(.is-selected) {
   background: var(--input-bg);
 }
 
 :root[data-theme="dark"] .mobile-day-tab.is-selected,
 :root[data-theme="dark"] .month-cell.is-today .month-day {
+  color: #06101f;
+}
+
+:root[data-theme="dark"] .mobile-day-tab.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #06101f;
+}
+
+:root[data-theme="dark"] .day-check input:checked + span {
+  background: var(--primary);
+  border-color: var(--primary);
   color: #06101f;
 }
 

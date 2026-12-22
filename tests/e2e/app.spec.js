@@ -319,6 +319,19 @@ test('buscador, filtros, estilos de materia y tema oscuro', async ({ page }) => 
   });
   await page.reload({ waitUntil: 'networkidle' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // En móvil, el día seleccionado debe conservar el fondo azul visible.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.mobile-week')).toBeVisible();
+  const selectedDayBg = await page
+    .locator('.mobile-day-tab.is-selected')
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(selectedDayBg).toBe('rgb(91, 157, 255)');
+  const autoCheckedBg = await page
+    .locator('#autoDays input:checked + span')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(autoCheckedBg).toBe('rgb(91, 157, 255)');
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#themeToggleBtn').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
@@ -490,7 +503,7 @@ test('PWA: service worker, caché y recarga sin conexión', async ({ page, conte
   });
   expect(sw.active).toBe(true);
   expect(sw.controller).toBe(true);
-  expect(sw.caches).toContain('plan-estudio-v10');
+  expect(sw.caches).toContain('plan-estudio-v11');
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
