@@ -568,7 +568,8 @@ async function omitFirstPlanSession(page) {
   expect((await readActiveState(page)).skippedPlanSessions).toHaveLength(1);
 }
 
-test('examen: reprogramarlo o eliminarlo limpia sus sesiones omitidas', async ({ page }) => {
+// Fresh profile without auto study and one exam plan with an omitted session.
+async function startWithOmittedSession(page) {
   await freshPage(page);
   await page.locator('#autoEnabled').uncheck();
   await page.locator('#addExamBtn').click();
@@ -577,6 +578,10 @@ test('examen: reprogramarlo o eliminarlo limpia sus sesiones omitidas', async ({
   await page.locator('#saveBtn').click();
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
   await omitFirstPlanSession(page);
+}
+
+test('examen: reprogramarlo o eliminarlo limpia sus sesiones omitidas', async ({ page }) => {
+  await startWithOmittedSession(page);
 
   // Cambiar solo el título conserva la sesión omitida.
   await editExamFromPlan(page, { '#fTitle': 'Examen final de Química' });
@@ -606,14 +611,7 @@ test('examen: reprogramarlo o eliminarlo limpia sus sesiones omitidas', async ({
 });
 
 test('sesiones omitidas: cambiar otro bloque no deja «Restaurar» huérfano', async ({ page }) => {
-  await freshPage(page);
-  await page.locator('#autoEnabled').uncheck();
-  await page.locator('#addExamBtn').click();
-  await page.waitForSelector('#blockDialog[open]');
-  await fillExamPlan(page, { title: 'Examen de Química', subject: 'Química', date: isoPlusDays(10) });
-  await page.locator('#saveBtn').click();
-  await page.waitForSelector('#blockDialog', { state: 'hidden' });
-  await omitFirstPlanSession(page);
+  await startWithOmittedSession(page);
   const [key] = (await readActiveState(page)).skippedPlanSessions;
   const date = key.split('|')[1];
 
@@ -623,6 +621,97 @@ test('sesiones omitidas: cambiar otro bloque no deja «Restaurar» huérfano', a
   await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
   expect((await readActiveState(page)).skippedPlanSessions).toEqual([]);
   await expect(page.locator('.plan-summary')).not.toContainText('omitida');
+});
+
+test('ficha del examen: crear sin plan y generarlo después (semana, 2 meses y recarga)', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoEnabled').uncheck();
+  await page.locator('#addExamBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#fStudyPlan')).toBeChecked();
+  await expect(page.locator('#examPlanBtn')).toBeHidden();
+  await fillExamPlan(page, { title: 'Examen de Biología', subject: 'Biología', date: isoPlusDays(10) });
+  await page.locator('#fStudyPlan').uncheck();
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+
+  await expect(page.locator('.exam-item')).toHaveCount(1);
+  await expect(page.locator('.plan-item')).toHaveCount(0);
+  await expect(page.locator('.block--plan')).toHaveCount(0);
+  let exam = (await readActiveState(page)).blocks.find((block) => block.type === 'examen');
+  expect(exam.studyPlan).toBe(false);
+
+  // The exam card offers to generate the plan instead of the switch.
+  await page.locator('.exam-item').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#studyPlanSwitch')).toBeHidden();
+  await expect(page.locator('#examPlanStatus')).toHaveText('Este examen aún no tiene plan de estudio.');
+  await expect(page.locator('#examPlanBtn')).toHaveText('Generar plan');
+  await page.locator('#examPlanBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('#toast')).toContainText('Plan de estudio generado');
+
+  await expect(page.locator('#planList .plan-item-title')).toHaveText('Examen de Biología');
+  await expect(page.locator('.plan-session-btn')).toHaveCount(3);
+  expect(await page.locator('.block--plan').count()).toBeGreaterThan(0);
+  await page.locator('#viewMonthsBtn').click();
+  await expect(page.locator('.month-event--plan')).toHaveCount(3);
+  exam = (await readActiveState(page)).blocks.find((block) => block.type === 'examen');
+  expect(exam.studyPlan).toBe(true);
+
+  // Omitting and restoring work on the generated plan and survive a reload.
+  await omitFirstPlanSession(page);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('.plan-session-btn')).toHaveCount(2);
+  await page.locator('.plan-restore-btn').click();
+  await expect(page.locator('.plan-session-btn')).toHaveCount(3);
+  await page.locator('.exam-item').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
+  await expect(page.locator('#examPlanStatus')).toContainText('2 h objetivo');
+});
+
+test('ficha del examen: regenerar plan con confirmación cancelada y aceptada', async ({ page }) => {
+  await startWithOmittedSession(page);
+
+  await page.locator('.plan-edit-btn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#examPlanBtn')).toHaveText('Regenerar plan');
+  await expect(page.locator('#examPlanStatus')).toContainText('1 sesión omitida');
+
+  // The form is validated before asking.
+  let confirmMessage = '';
+  page.on('dialog', (dialog) => {
+    confirmMessage = dialog.message();
+    return dialog.dismiss();
+  });
+  await page.locator('#fStudyWindowEnd').fill('08:00');
+  await page.locator('#examPlanBtn').click();
+  await expect(page.locator('#formError')).toBeVisible();
+  await expect(page.locator('#fStudyWindowEnd')).toHaveAttribute('aria-invalid', 'true');
+  expect(confirmMessage).toBe('');
+  await page.locator('#fStudyWindowEnd').fill('16:00');
+
+  // Cancel keeps the plan, the omitted session and the stored exam unchanged.
+  await page.locator('#fStudyHours').fill('3');
+  await page.locator('#examPlanBtn').click();
+  expect(confirmMessage).toContain('se restaurarán 1 sesión omitida');
+  await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
+  let state = await readActiveState(page);
+  expect(state.blocks.find((block) => block.type === 'examen').studyHours).toBe(2);
+  expect(state.skippedPlanSessions).toHaveLength(1);
+
+  // Accepting saves the edited values and restores the omitted session.
+  page.removeAllListeners('dialog');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#examPlanBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('#toast')).toContainText('Plan de estudio regenerado');
+  state = await readActiveState(page);
+  expect(state.blocks.find((block) => block.type === 'examen').studyHours).toBe(3);
+  expect(state.skippedPlanSessions).toEqual([]);
+  await expect(page.locator('#planList .plan-summary')).toContainText('3 h objetivo');
+  await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
 });
 
 test('reserva automática: la materia se guarda sin espacios sobrantes', async ({ page }) => {

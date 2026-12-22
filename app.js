@@ -186,6 +186,10 @@ const fStudyHours = $('#fStudyHours');
 const fStudyWindowStart = $('#fStudyWindowStart');
 const fStudyWindowEnd = $('#fStudyWindowEnd');
 const fMaxDaily = $('#fMaxDaily');
+const fStudyPlan = $('#fStudyPlan');
+const studyPlanSwitch = $('#studyPlanSwitch');
+const examPlanStatus = $('#examPlanStatus');
+const examPlanBtn = $('#examPlanBtn');
 const fReminder = $('#fReminder');
 const examDateField = $('#examDateField');
 const fLocation = $('#fLocation');
@@ -1281,6 +1285,9 @@ function planSummary(plan) {
       className: 'plan-summary is-warning',
     };
   }
+  if (plan.status === 'past') {
+    return { text: 'El examen ya ha pasado.', className: 'plan-summary is-warning' };
+  }
 
   const autoLabel = plan.automaticTarget ? ' (auto)' : '';
   if (plan.status === 'full') {
@@ -1450,9 +1457,7 @@ function renderPlanSuggestionDialog() {
   const parts = key.split('|');
   const dateISO = parts[1] || exam.date || '';
   const start = parts[2] || '';
-  const plan = buildStudyPlans(state, new Date()).find(
-    (item) => item.examId === examId,
-  );
+  const plan = findExamPlan(examId);
   const session = plan?.sessions.find(
     (item) => planSessionKey(examId, item.date, item.start) === key,
   );
@@ -1482,6 +1487,10 @@ function renderPlanSuggestionDialog() {
     </div>`;
 }
 
+function findExamPlan(examId) {
+  return buildStudyPlans(state, new Date()).find((plan) => plan.examId === examId);
+}
+
 function openPlanSuggestionDialog(key) {
   if (!key) return;
   const examId = String(key).split('|')[0];
@@ -1502,6 +1511,20 @@ function restoreCalendarFocus(blockId) {
   target.focus();
 }
 
+// The sidebar lists are re-rendered too: keep focus on the same exam's button
+// (e.g. after saving its card from there), like restoreCalendarFocus.
+function focusedSidebarSelector() {
+  const active = document.activeElement;
+  const { examId, planExamId } = active?.dataset || {};
+  if (examId && examList.contains(active)) {
+    return `.exam-item[data-exam-id="${CSS.escape(examId)}"]`;
+  }
+  if (planExamId && planList.contains(active)) {
+    return `[data-plan-exam-id="${CSS.escape(planExamId)}"]`;
+  }
+  return '';
+}
+
 function renderLive() {
   syncFilterSubjectOptions();
   const now = new Date();
@@ -1512,6 +1535,7 @@ function renderLive() {
     weekData: viewMode === 'week' ? buildWeekData(plans, now) : null,
   };
   const focused = calendar.contains(document.activeElement) ? document.activeElement : null;
+  const sidebarFocus = focusedSidebarSelector();
   renderPeriodControls();
   renderCalendar(ctx);
   syncMonthsScrollHint();
@@ -1519,6 +1543,7 @@ function renderLive() {
   renderStats(ctx);
   renderExams();
   renderPlanCard(ctx);
+  if (sidebarFocus) document.querySelector(sidebarFocus)?.focus();
   renderAutoNote();
   if (emptyOnboarding) {
     emptyOnboarding.hidden = !(
@@ -1892,8 +1917,25 @@ function setFormValues(source) {
     ['5', '10', '15', '30', '60', '1440'].includes(String(source.reminderMinutes))
       ? String(source.reminderMinutes)
       : '';
+  fStudyPlan.checked = source.studyPlan !== false;
   fLocation.value = source.location || '';
   fNotes.value = source.notes || '';
+}
+
+// A saved exam's card shows its plan and a generate/regenerate action; new
+// exams (or blocks turned into one) get the "Generar plan de estudio" switch.
+function renderExamPlanField(exam) {
+  studyPlanSwitch.hidden = Boolean(exam);
+  examPlanBtn.hidden = !exam;
+  if (!exam) {
+    examPlanStatus.textContent = 'Reparte sesiones de estudio en tus huecos libres antes del examen.';
+    return;
+  }
+  const plan = findExamPlan(exam.id);
+  examPlanStatus.textContent = plan
+    ? planSummary(plan).text
+    : 'Este examen aún no tiene plan de estudio.';
+  examPlanBtn.textContent = plan ? 'Regenerar plan' : 'Generar plan';
 }
 
 function openBlockDialog({ mode = 'create', block = null, prefill = null } = {}) {
@@ -1949,6 +1991,7 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
     : 'clase';
 
   setFormValues(source);
+  renderExamPlanField(mode === 'edit' && block?.type === 'examen' ? block : null);
   const radio = typeOptions.querySelector(`input[name="type"][value="${type}"]`);
   if (radio) radio.checked = true;
   updateTypeUI(type);
@@ -3308,8 +3351,9 @@ blockForm.addEventListener('input', () => {
   if (!formError.hidden) clearFormError();
 });
 
-blockForm.addEventListener('submit', (event) => {
-  event.preventDefault();
+// planButton: the exam card's "Generar/Regenerar plan" button. It saves the
+// form like "Guardar" and turns the exam's study plan on afresh.
+function saveBlockForm({ planButton = false } = {}) {
   clearFormError();
 
   const checkedType = typeOptions.querySelector('input[name="type"]:checked');
@@ -3387,6 +3431,7 @@ blockForm.addEventListener('submit', (event) => {
     studyWindowStart: type === 'examen' ? fStudyWindowStart.value : '',
     studyWindowEnd: type === 'examen' ? fStudyWindowEnd.value : '',
     maxDailyMinutes: type === 'examen' ? fMaxDaily.value : '',
+    studyPlan: planButton || fStudyPlan.checked,
   });
 
   if (!result.ok) {
@@ -3395,10 +3440,23 @@ blockForm.addEventListener('submit', (event) => {
   }
 
   const savedBlock = result.block;
+  const regenerating = planButton && originalBlock.studyPlan !== false;
+  if (regenerating) {
+    const skipped = findExamPlan(editingId)?.skippedSessionCount || 0;
+    const restoreNote =
+      skipped > 0
+        ? ` y se restaurarán ${skipped} ${skipped === 1 ? 'sesión omitida' : 'sesiones omitidas'}`
+        : '';
+    const confirmed = window.confirm(
+      `¿Regenerar el plan de estudio de «${savedBlock.title}»? Las sesiones sugeridas se recalcularán con los datos del formulario${restoreNote}.`,
+    );
+    if (!confirmed) return;
+  }
+  // The plan button drops all the exam's omitted sessions so the new plan is complete.
   state.skippedPlanSessions = pruneSkippedPlanSessions(
     state.skippedPlanSessions,
     originalBlock,
-    savedBlock,
+    planButton ? null : savedBlock,
   );
 
   if (applyToSeries) {
@@ -3458,7 +3516,9 @@ blockForm.addEventListener('submit', (event) => {
   renderLive();
 
   let toastMessage;
-  if (savedBlock.type === 'examen') {
+  if (planButton) {
+    toastMessage = regenerating ? 'Plan de estudio regenerado' : 'Plan de estudio generado';
+  } else if (savedBlock.type === 'examen') {
     toastMessage = wasEditing ? 'Examen actualizado' : 'Examen añadido';
   } else if (applyToSeries) {
     toastMessage = `Evento actualizado en ${selectedDays.length} ${
@@ -3472,7 +3532,14 @@ blockForm.addEventListener('submit', (event) => {
     toastMessage = wasEditing ? 'Bloque actualizado' : 'Bloque añadido';
   }
   showToast(toastMessage);
+}
+
+blockForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveBlockForm();
 });
+
+examPlanBtn.addEventListener('click', () => saveBlockForm({ planButton: true }));
 
 deleteBlockBtn.addEventListener('click', () => {
   if (!editingId && pendingAutoSuggestion) {

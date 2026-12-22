@@ -152,6 +152,8 @@ function normalizeBlockInput(input) {
     studyWindowStart: isExam ? String(input?.studyWindowStart ?? '').trim() : '',
     studyWindowEnd: isExam ? String(input?.studyWindowEnd ?? '').trim() : '',
     maxDailyMinutes: isExam ? optionalNumber(input?.maxDailyMinutes) : null,
+    // Exams get a study plan unless it was explicitly turned off.
+    studyPlan: isExam ? input?.studyPlan !== false : null,
   };
 }
 
@@ -819,7 +821,7 @@ export function pruneSkippedPlanSessions(skippedKeys, before, after = null) {
  * exams, a per-exam time window, a daily limit and a final review session.
  */
 export function buildStudyPlans(state, now = new Date()) {
-  const exams = getExams(state);
+  const exams = getExams(state).filter((exam) => exam.studyPlan !== false);
   const extraBusy = [];
   const plans = [];
   const todayISO = toLocalDateISO(now);

@@ -99,6 +99,7 @@ test('validateBlock accepts a valid block and normalizes fields', () => {
     studyWindowStart: '',
     studyWindowEnd: '',
     maxDailyMinutes: null,
+    studyPlan: null,
   });
 });
 
@@ -512,6 +513,32 @@ function toMinutesSafe(time) {
   const [hours, minutes] = time.split(':').map(Number);
   return hours * 60 + minutes;
 }
+
+test('exams keep their plan unless studyPlan is explicitly false', () => {
+  const exam = (id, studyPlan) => ({
+    id,
+    title: `Examen ${id}`,
+    type: 'examen',
+    day: 7,
+    start: '09:00',
+    end: '10:30',
+    date: '2026-12-27',
+    ...(studyPlan === undefined ? {} : { studyPlan }),
+  });
+  const state = normalizeState({
+    blocks: [exam('legacy'), exam('with-plan', true), exam('without-plan', false), exam('text', 'false')],
+    autoStudy: { enabled: false },
+  });
+  assert.deepEqual(
+    state.blocks.map((block) => block.studyPlan),
+    [true, true, false, true],
+  );
+
+  const now = new Date(2026, 11, 22, 10, 0);
+  const planned = buildStudyPlans(state, now);
+  assert.deepEqual(planned.map((plan) => plan.examId).sort(), ['legacy', 'text', 'with-plan']);
+  assert.ok(planned.every((plan) => plan.sessions.length > 0));
+});
 
 test('buildStudyPlans respects a manual study-hours target', () => {
   const state = baseState({

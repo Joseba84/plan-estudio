@@ -2814,11 +2814,29 @@ svg.svg-sprite {
   font-size: 12px;
 }
 
-.series-options {
+.series-options,
+.exam-plan {
   padding: 10px 12px;
   border: 1px dashed var(--line-strong);
   border-radius: 10px;
   background: var(--surface-2);
+}
+
+.exam-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.exam-plan-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.exam-plan .type-hint {
+  margin-top: 2px;
 }
 
 .series-check {

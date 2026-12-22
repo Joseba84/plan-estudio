@@ -52,6 +52,8 @@ async function expectNoAxeViolations(page, label) {
 
 const AXE_DIALOGS = [
   ['#addBtn', '#blockDialog', '#cancelBtn'],
+  ['#addExamBtn', '#blockDialog', '#cancelBtn'],
+  ['.plan-edit-btn', '#blockDialog', '#cancelBtn'],
   ['#profileMenuBtn', '#profileDialog', '#closeProfileDialog'],
   ['#subjectsBtn', '#subjectsDialog', '#closeSubjectsDialog'],
   ['#guideBtn', '#guideDialog', '#closeGuideDialog'],
@@ -195,10 +197,14 @@ for (const width of [320, 360, 390, 412, 720]) {
     ]);
     await closeDialog(page, '#cancelBtn', '#blockDialog');
 
+    await openDialog(page, '#addExamBtn', '#blockDialog');
+    await expectTouchTargets(page, 'nuevo examen', ['#fStudyPlan']);
+    await closeDialog(page, '#cancelBtn', '#blockDialog');
+
     await openDialog(page, '.plan-edit-btn', '#blockDialog');
     await expectTouchTargets(page, 'editar examen', [
       '#fDate', '#fStudyHours', '#fStudyWindowStart', '#fStudyWindowEnd', '#fMaxDaily',
-      '#deleteBlockBtn',
+      '#examPlanBtn', '#deleteBlockBtn',
     ]);
     await closeDialog(page, '#cancelBtn', '#blockDialog');
 
@@ -410,14 +416,18 @@ test('guardar o eliminar un bloque devuelve el foco a la agenda, no a BODY', asy
   expect(active.mobileDate).toBe(mondayDate);
 });
 
+const projectRing = '3px solid rgb(47, 91, 79)';
+
+// Outline of the element matching a selector, to compare with projectRing.
+const focusRing = (page) => (selector) =>
+  page.locator(selector).evaluate((el) => {
+    const style = getComputedStyle(el);
+    return `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`;
+  });
+
 test('campos, filtros y enlace de salto usan el anillo de foco opaco del proyecto', async ({ page }) => {
   await freshPage(page);
-  const ring = (selector) =>
-    page.locator(selector).evaluate((el) => {
-      const style = getComputedStyle(el);
-      return `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`;
-    });
-  const projectRing = '3px solid rgb(47, 91, 79)';
+  const ring = focusRing(page);
 
   await page.keyboard.press('Tab');
   await expect(page.locator('.skip-link')).toBeFocused();
@@ -471,4 +481,43 @@ test('campos de hora: todas sus paradas de Tab mantienen el anillo del proyecto'
   await page.keyboard.press('Enter');
   await waitForBlockDialogFocus(page);
   await expectRingOnTimeStops('fStart', 'fEnd');
+});
+
+test('ficha del examen: generar el plan con el teclado y foco visible', async ({ page }) => {
+  await freshPage(page);
+  const ring = focusRing(page);
+
+  // New exam: the "Generar plan de estudio" switch follows the daily limit.
+  await page.locator('#addExamBtn').focus();
+  await page.keyboard.press('Enter');
+  await waitForBlockDialogFocus(page);
+  await page.locator('#fTitle').fill('Examen de Inglés');
+  await page.locator('#fDate').fill(isoPlusDays(9));
+  await page.locator('#fMaxDaily').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#fStudyPlan')).toBeFocused();
+  expect(await ring('#fStudyPlan + .switch-track')).toBe(projectRing);
+  await page.keyboard.press('Space');
+  await expect(page.locator('#fStudyPlan')).not.toBeChecked();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('.plan-item')).toHaveCount(0);
+
+  // Its card: the action comes right after the plan settings in tab order.
+  await page.locator('.exam-item').focus();
+  await page.keyboard.press('Enter');
+  await waitForBlockDialogFocus(page);
+  await page.locator('#fMaxDaily').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#examPlanBtn')).toBeFocused();
+  await expect(page.locator('#examPlanBtn')).toHaveAccessibleName('Generar plan');
+  await expect(page.locator('#examPlanBtn')).toHaveAccessibleDescription(
+    'Este examen aún no tiene plan de estudio.',
+  );
+  expect(await ring('#examPlanBtn')).toBe(projectRing);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('.plan-session-btn').first()).toBeVisible();
+  // Focus goes back to the exam that opened the card, not to BODY.
+  await expect(page.locator('.exam-item')).toBeFocused();
 });

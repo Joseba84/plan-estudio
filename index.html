@@ -610,6 +610,30 @@
                 <option value="240">4 h</option>
               </select>
             </label>
+            <div class="exam-plan span-2" role="group" aria-labelledby="examPlanLabel">
+              <div class="exam-plan-text">
+                <span class="field-label" id="examPlanLabel">Plan de estudio</span>
+                <p class="type-hint" id="examPlanStatus"></p>
+              </div>
+              <label class="switch" id="studyPlanSwitch">
+                <input
+                  type="checkbox"
+                  id="fStudyPlan"
+                  name="studyPlan"
+                  aria-label="Generar plan de estudio"
+                  aria-describedby="examPlanStatus"
+                  checked
+                />
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <button
+                type="button"
+                class="btn btn-soft"
+                id="examPlanBtn"
+                aria-describedby="examPlanStatus"
+                hidden
+              ></button>
+            </div>
           </div>
 
           <label class="field span-2">
@@ -794,7 +818,7 @@
           <li><strong>Horario semanal:</strong> cambia de semana con las flechas, usa «Hoy» para volver y alterna con «2 meses» para ver exámenes y sesiones de estudio.</li>
           <li><strong>Crear bloques:</strong> elige clase, examen, actividad o estudio. Puedes marcar varios días a la vez; el bloque se crea en todos.</li>
           <li><strong>Eventos multidía:</strong> al editar un bloque de un evento en varios días aparece la opción de aplicar cambios o eliminar todos los días del evento.</li>
-          <li><strong>Exámenes:</strong> indica la fecha y la app calcula cuándo y cuánto estudiar, con repaso final y límite diario configurable.</li>
+          <li><strong>Exámenes:</strong> indica la fecha y la app calcula cuándo y cuánto estudiar, con repaso final y límite diario configurable. Desde la ficha del examen puedes generar o regenerar su plan.</li>
           <li><strong>Móvil:</strong> toca un día en la tira semanal; mantén pulsado un bloque para duplicarlo, moverlo de día o eliminarlo.</li>
           <li><strong>Escritorio:</strong> arrastra un bloque para moverlo de día u hora; usa el borde inferior para cambiar su duración.</li>
           <li><strong>Perfiles y compartir:</strong> cada perfil guarda su plan por separado; puedes compartir un enlace o exportar/importar una copia JSON desde Perfiles.</li>
