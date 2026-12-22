@@ -126,6 +126,11 @@ let toastTimer = null;
 let viewMode = 'week'; // 'week' | 'twoMonths'
 let weekStart = startOfWeekDate(new Date());
 let twoMonthStart = startOfMonthDate(new Date());
+let mobileSelectedDay = weekdayFromISO(toLocalDateISO(new Date()));
+
+function isMobileLayout() {
+  return window.matchMedia('(max-width: 720px)').matches;
+}
 
 function loadState() {
   try {
@@ -290,8 +295,9 @@ function renderPeriodControls() {
 
   if (isWeek) {
     periodLabel.textContent = formatWeekRange(weekStart);
-    plannerHintText.textContent =
-      'Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Los bloques punteados son sugerencias: verde para la reserva automática y azul para el plan de examen.';
+    plannerHintText.textContent = isMobileLayout()
+      ? 'Elige un día en la tira superior y toca un bloque para editarlo. Los bloques punteados son sugerencias: verde para la reserva automática y azul para el plan de examen.'
+      : 'Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Los bloques punteados son sugerencias: verde para la reserva automática y azul para el plan de examen.';
     mobileScrollHintText.textContent = 'Desliza el horario para ver todos los días';
     calendarScroll.setAttribute(
       'aria-label',
@@ -512,10 +518,10 @@ function renderMonthsView(ctx) {
         if (event.kind === 'exam') {
           const block = event.block;
           const label = `Examen ${block.subject || block.title}`;
-          html += `<button type="button" class="month-event month-event--exam" data-exam-id="${escapeHtml(block.id)}" title="${escapeHtml(`Examen: ${block.title} · ${formatTimeRange(block.start, block.end)}`)}"><span class="month-event-title">${escapeHtml(label)}</span><span class="month-event-time">${escapeHtml(block.start)}</span></button>`;
+          html += `<button type="button" class="month-event month-event--exam" data-exam-id="${escapeHtml(block.id)}" title="${escapeHtml(`Examen: ${block.title} · ${formatTimeRange(block.start, block.end)}`)}" aria-label="${escapeHtml(`Examen: ${block.title}, ${formatTimeRange(block.start, block.end)}`)}"><span class="month-event-title">${escapeHtml(label)}</span><span class="month-event-time">${escapeHtml(block.start)}</span></button>`;
         } else {
           const session = event.session;
-          html += `<button type="button" class="month-event month-event--plan" data-plan-date="${session.date}" title="${escapeHtml(`${session.title} · ${formatTimeRange(session.start, session.end)}`)}"><span class="month-event-title">${escapeHtml(session.title)}</span><span class="month-event-time">${escapeHtml(session.start)}</span></button>`;
+          html += `<button type="button" class="month-event month-event--plan" data-plan-date="${session.date}" title="${escapeHtml(`${session.title} · ${formatTimeRange(session.start, session.end)}`)}" aria-label="${escapeHtml(`${session.title}, ${formatTimeRange(session.start, session.end)}`)}"><span class="month-event-title">${escapeHtml(session.title)}</span><span class="month-event-time">${escapeHtml(session.start)}</span></button>`;
         }
       }
       if (hiddenCount > 0) {
@@ -542,10 +548,155 @@ function renderMonthsView(ctx) {
   calendar.innerHTML = html;
 }
 
+function renderMobileBlock(block) {
+  const isPlan = block.type === 'plan';
+  const isAuto = Boolean(block.auto);
+  const iconId = isPlan
+    ? 'i-book'
+    : isAuto
+      ? 'i-sparkles'
+      : TYPE_ICONS[block.type] || 'i-book';
+
+  const metaParts = [];
+  if (isPlan) {
+    metaParts.push('Sesión sugerida para preparar el examen');
+  } else if (isAuto) {
+    metaParts.push('Hueco libre reservado automáticamente');
+  } else {
+    if (block.subject) metaParts.push(block.subject);
+    if (block.location) metaParts.push(block.location);
+    if (block.type === 'examen' && isValidDateISO(block.date)) {
+      metaParts.push(formatShortDate(block.date));
+    }
+  }
+  const meta = metaParts.join(' · ');
+
+  const tags = [];
+  if (isPlan) tags.push('Plan examen');
+  else if (isAuto) tags.push('Auto');
+
+  const occurrenceDate = block.occurrenceDate || block.date || '';
+  const tag = isPlan ? 'div' : 'button';
+  const tagAttributes = isPlan ? 'role="note"' : 'type="button"';
+
+  return `
+    <${tag}
+      ${tagAttributes}
+      class="mobile-block mobile-block--${block.type}${isAuto ? ' mobile-block--auto' : ''}${isPlan ? ' mobile-block--plan' : ''}"
+      data-block-id="${escapeHtml(block.id || '')}"
+      data-auto="${isAuto ? 'true' : 'false'}"
+      data-plan="${isPlan ? 'true' : 'false'}"
+      data-date="${occurrenceDate}"
+    >
+      <span class="mobile-block-time">
+        <strong>${block.start}</strong>
+        <span>${block.end}</span>
+      </span>
+      <span class="mobile-block-body">
+        <span class="mobile-block-head">
+          <svg class="icon" aria-hidden="true"><use href="#${iconId}"></use></svg>
+          <span class="mobile-block-title">${escapeHtml(block.title)}</span>
+        </span>
+        ${meta ? `<span class="mobile-block-meta">${escapeHtml(meta)}</span>` : ''}
+        ${tags.length > 0 ? `<span class="mobile-block-tags">${tags.map((tagLabel) => `<span class="mobile-block-tag">${escapeHtml(tagLabel)}</span>`).join('')}</span>` : ''}
+      </span>
+    </${tag}>`;
+}
+
+function renderMobileWeekCalendar(ctx) {
+  const { weekData } = ctx;
+  const { weekDates, blocksByDate, todayISO } = weekData;
+  const selectedDateISO = weekDates[mobileSelectedDay - 1] || weekDates[0];
+
+  let html = '<div class="mobile-week">';
+  html += '<div class="mobile-day-strip" role="tablist" aria-label="Días de la semana">';
+
+  for (const dateISO of weekDates) {
+    const date = parseLocalDate(dateISO);
+    const weekday = weekdayFromISO(dateISO);
+    const day = dayById(weekday);
+    const count = blocksByDate.get(dateISO).length;
+    const isSelected = dateISO === selectedDateISO;
+    const isToday = dateISO === todayISO;
+    const isWeekend = weekday >= 6;
+    const countLabel = `${count} ${count === 1 ? 'bloque' : 'bloques'}`;
+    html += `
+      <button
+        type="button"
+        role="tab"
+        aria-selected="${isSelected}"
+        class="mobile-day-tab${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}"
+        data-mobile-date="${dateISO}"
+        aria-label="${day.name} ${date.getDate()} ${monthLong(date)}, ${countLabel}"
+      >
+        <span class="mobile-day-tab-name">${day.short}</span>
+        <span class="mobile-day-tab-date">${date.getDate()}</span>
+        <span class="mobile-day-tab-count">${count > 0 ? count : '·'}</span>
+      </button>`;
+  }
+
+  html += '</div>';
+
+  const selectedDate = parseLocalDate(selectedDateISO);
+  const selectedWeekday = weekdayFromISO(selectedDateISO);
+  const selectedDay = dayById(selectedWeekday);
+  const selectedBlocks = [...(blocksByDate.get(selectedDateISO) || [])].sort(
+    (a, b) =>
+      toMinutes(a.start) - toMinutes(b.start) ||
+      toMinutes(a.end) - toMinutes(b.end),
+  );
+  const totalMinutes = selectedBlocks.reduce(
+    (sum, block) => sum + durationMinutes(block),
+    0,
+  );
+  const summary =
+    selectedBlocks.length === 0
+      ? 'Sin bloques'
+      : `${selectedBlocks.length} ${selectedBlocks.length === 1 ? 'bloque' : 'bloques'} · ${formatDuration(totalMinutes)}`;
+
+  html += `
+    <section class="mobile-day-panel" aria-label="${selectedDay.name} ${selectedDate.getDate()} ${monthLong(selectedDate)}">
+      <div class="mobile-day-head">
+        <h3 class="mobile-day-title">${selectedDay.name} ${selectedDate.getDate()}</h3>
+        <span class="mobile-day-summary">${summary}</span>
+      </div>
+      <div class="mobile-agenda">`;
+
+  if (selectedBlocks.length === 0) {
+    html += `
+      <div class="mobile-empty">
+        <strong>Hueco libre</strong>
+        <span>No tienes nada planificado este día.</span>
+      </div>`;
+  } else {
+    for (const block of selectedBlocks) {
+      html += renderMobileBlock(block);
+    }
+  }
+
+  html += '</div>';
+  html += `
+      <button type="button" class="btn btn-soft btn-full mobile-add-btn" data-mobile-add="${selectedDateISO}">
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+        Añadir bloque a este día
+      </button>
+    </section>
+  </div>`;
+
+  calendar.innerHTML = html;
+}
+
 function renderCalendar(ctx) {
+  const isMobile = isMobileLayout();
   calendar.classList.toggle('calendar--months', viewMode === 'twoMonths');
+  calendar.classList.toggle('calendar--mobile', isMobile && viewMode === 'week');
   if (viewMode === 'twoMonths') {
     renderMonthsView(ctx);
+    return;
+  }
+  if (isMobile) {
+    calendar.style.removeProperty('--total-hours');
+    renderMobileWeekCalendar(ctx);
     return;
   }
   calendar.style.removeProperty('--total-hours');
@@ -863,6 +1014,7 @@ function goToWeekOfDate(dateISO) {
   if (!date) return;
   viewMode = 'week';
   weekStart = startOfWeekDate(date);
+  mobileSelectedDay = weekdayFromISO(dateISO);
   calendarScroll.scrollLeft = 0;
   renderLive();
 }
@@ -1000,6 +1152,45 @@ calendar.addEventListener('click', (event) => {
     return;
   }
 
+  const mobileDayTab = event.target.closest('.mobile-day-tab');
+  if (mobileDayTab) {
+    mobileSelectedDay = weekdayFromISO(mobileDayTab.dataset.mobileDate);
+    renderLive();
+    return;
+  }
+
+  const mobileAdd = event.target.closest('[data-mobile-add]');
+  if (mobileAdd) {
+    const dateISO = mobileAdd.dataset.mobileAdd;
+    openBlockDialog({
+      mode: 'create',
+      prefill: {
+        day: weekdayFromISO(dateISO),
+        date: dateISO,
+        start: '16:00',
+        end: '17:00',
+      },
+    });
+    return;
+  }
+
+  const mobileBlock = event.target.closest('.mobile-block');
+  if (mobileBlock) {
+    if (mobileBlock.dataset.plan === 'true') return;
+    const blockId = mobileBlock.dataset.blockId;
+    if (mobileBlock.dataset.auto === 'true') {
+      const dateISO = mobileBlock.dataset.date;
+      const autoBlock = generateAutoBlocksForDate(state, dateISO).find(
+        (block) => block.id === blockId,
+      );
+      if (autoBlock) openBlockDialog({ mode: 'create', prefill: autoBlock });
+      return;
+    }
+    const block = state.blocks.find((item) => item.id === blockId);
+    if (block) openBlockDialog({ mode: 'edit', block });
+    return;
+  }
+
   const blockEl = event.target.closest('.block');
   if (blockEl) {
     event.stopPropagation();
@@ -1070,6 +1261,7 @@ todayBtn.addEventListener('click', () => {
   const today = new Date();
   weekStart = startOfWeekDate(today);
   twoMonthStart = startOfMonthDate(today);
+  mobileSelectedDay = getTodayWeekday();
   calendarScroll.scrollLeft = 0;
   renderLive();
 });
@@ -1172,6 +1364,7 @@ resetBtn.addEventListener('click', () => {
   viewMode = 'week';
   weekStart = startOfWeekDate(today);
   twoMonthStart = startOfMonthDate(today);
+  mobileSelectedDay = weekdayFromISO(toLocalDateISO(today));
   persist();
   renderAutoControls();
   renderLive();
@@ -1249,6 +1442,7 @@ blockForm.addEventListener('submit', (event) => {
 
   if (savedBlock.type === 'examen' && isValidDateISO(savedBlock.date)) {
     const examDate = parseLocalDate(savedBlock.date);
+    mobileSelectedDay = weekdayFromISO(savedBlock.date);
     if (viewMode === 'week') weekStart = startOfWeekDate(examDate);
     else twoMonthStart = startOfMonthDate(examDate);
   }
@@ -1290,6 +1484,11 @@ window.addEventListener('storage', (event) => {
   renderAutoControls();
   renderLive();
 });
+
+const mobileLayoutQuery = window.matchMedia('(max-width: 720px)');
+if (typeof mobileLayoutQuery.addEventListener === 'function') {
+  mobileLayoutQuery.addEventListener('change', () => renderLive());
+}
 
 /* ---------- Init ---------- */
 

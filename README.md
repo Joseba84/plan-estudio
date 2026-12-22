@@ -12,7 +12,7 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
 - **Plan de estudio por examen:** calcula cuánto tiempo libre tienes antes del examen (franjas de 09:00 a 21:00) y reparte sesiones de 30–60 minutos en esos huecos, evitando clases, actividades, reservas automáticas y otros exámenes. Te dice cuántas horas objetivo hay, cuántas caben, cuándo estudiar y si falta tiempo; las sesiones sugeridas aparecen también en el calendario semanal y en la vista de dos meses.
 - **Persistencia básica en el navegador:** los bloques, exámenes y ajustes se guardan automáticamente en `localStorage` y siguen ahí al recargar o cerrar la página.
-- **Diseño responsive**, impresión del horario y opción de restablecer el plan de ejemplo.
+- **Diseño mobile first**: en móvil la vista semanal usa un selector de días y una agenda vertical táctil (sin scroll horizontal), los botones y formularios están adaptados al tacto y la vista de dos meses usa indicadores compactos. En pantallas grandes se muestra la cuadrícula semanal completa. Incluye impresión del horario y opción de restablecer el plan de ejemplo.
 - **Sin dependencias ni build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages.
 
 ## Ejemplo inicial
