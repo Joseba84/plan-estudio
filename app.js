@@ -2,6 +2,7 @@ import {
   BLOCK_TYPES,
   DAYS,
   DEFAULT_STATE,
+  EMPTY_STATE,
   MIN_AUTO_MINUTES,
   addDaysDate,
   addMonthsDate,
@@ -1431,7 +1432,7 @@ function createProfile(nameValue) {
   const id = generateProfileId();
   const profile = { id, name, createdAt: new Date().toISOString() };
   profiles.push(profile);
-  saveProfileState(id, normalizeState(clone(DEFAULT_STATE)));
+  saveProfileState(id, normalizeState(clone(EMPTY_STATE)));
   saveProfiles();
 
   activeProfileId = id;

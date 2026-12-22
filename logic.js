@@ -26,6 +26,11 @@ export const DEFAULT_AUTO = {
   end: '18:00',
 };
 
+export const EMPTY_STATE = {
+  blocks: [],
+  autoStudy: { ...DEFAULT_AUTO, enabled: false, days: [...DEFAULT_AUTO.days] },
+};
+
 export const DEFAULT_STATE = {
   blocks: [
     {

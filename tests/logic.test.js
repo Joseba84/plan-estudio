@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_STATE,
+  EMPTY_STATE,
   PLAN_WINDOW,
   blocksOverlap,
   buildStudyPlans,
@@ -40,6 +41,16 @@ function baseState(overrides = {}) {
     ...(overrides.blocks ? { blocks: overrides.blocks } : {}),
   };
 }
+
+test('empty state for new profiles starts without blocks or auto study', () => {
+  assert.deepEqual(EMPTY_STATE.blocks, []);
+  assert.equal(EMPTY_STATE.autoStudy.enabled, false);
+  const normalized = normalizeState(clone(EMPTY_STATE));
+  assert.deepEqual(normalized.blocks, []);
+  assert.equal(normalized.autoStudy.enabled, false);
+  assert.deepEqual(normalized.autoStudy.days, [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(generateAutoBlocks(normalized).length, 0);
+});
 
 test('duration and formatting helpers', () => {
   assert.equal(durationMinutes({ start: '16:00', end: '17:30' }), 90);

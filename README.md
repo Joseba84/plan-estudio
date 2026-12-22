@@ -27,6 +27,8 @@ Al abrir la app por primera vez se carga un ejemplo:
 
 Puedes editar o eliminar cualquier bloque y cambiar la reserva automática desde el panel derecho. Haz clic en un bloque punteado para fijarlo como bloque manual.
 
+Los **perfiles nuevos** se crean vacíos: sin bloques de ejemplo y con la reserva automática desactivada. El perfil inicial sí parte del ejemplo para mostrar la app; el botón «Restablecer plan de ejemplo» solo afecta al perfil activo.
+
 ### Cómo se calcula el plan de un examen
 
 1. Se toman los días desde hoy hasta el día anterior al examen.
