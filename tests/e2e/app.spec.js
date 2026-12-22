@@ -282,12 +282,12 @@ test('buscador, filtros, estilos de materia y tema oscuro', async ({ page }) => 
     .evaluate((el) => {
       const styles = getComputedStyle(el);
       return {
-        base: styles.getPropertyValue('--subject-color').trim(),
+        hasSubject: el.hasAttribute('data-subject'),
         ink: styles.getPropertyValue('--block-color').trim(),
         bg: styles.getPropertyValue('--block-bg').trim(),
       };
     });
-  expect(customStyle.base).toBe('#ff5500');
+  expect(customStyle.hasSubject).toBe(true);
   expect(customStyle.ink).not.toBe('#ff5500');
   expect(contrastRatio(customStyle.ink, customStyle.bg)).toBeGreaterThanOrEqual(4.5);
 

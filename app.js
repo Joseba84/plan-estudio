@@ -108,9 +108,10 @@ const closeSubjectsDialogBtn = $('#closeSubjectsDialog');
 const subjectsList = $('#subjectsList');
 const weekStats = $('#weekStats');
 const plannerCard = $('.planner-card');
-const plannerHead = $('.planner-head');
+const plannerTitleWrap = $('.planner-title-wrap');
 const legend = $('.legend');
 const plannerHint = $('.planner-hint');
+const filtersWrap = $('.filters-wrap');
 const filtersDetails = $('#filtersDetails');
 const filterCount = $('#filterCount');
 const typesHelp = $('#typesHelp');
@@ -256,8 +257,9 @@ function isMobileLayout() {
   return window.matchMedia('(max-width: 920px)').matches;
 }
 
-// The day legend and the usage hint live in the desktop header/footer, but fold
-// into the mobile «Tipos y ayuda» disclosure so the first viewport stays calm.
+// The mobile layout keeps DOM order equal to visual order: title, toolbar,
+// calendar, summary, filters and help. Legend and hint fold into «Tipos y ayuda»
+// and the summary/filters move after the calendar without recreating nodes.
 let lastMobileLayout = null;
 
 function syncResponsiveChrome() {
@@ -267,10 +269,24 @@ function syncResponsiveChrome() {
     if (legend?.parentElement !== typesHelpBody || plannerHint?.parentElement !== typesHelpBody) {
       typesHelpBody.append(legend, plannerHint);
     }
-  } else if (!mobile && legend && plannerHint && plannerHead && plannerCard) {
-    if (legend.parentElement === typesHelpBody) {
-      plannerHead.append(legend);
-      plannerCard.append(plannerHint);
+    if (weekStats && calendarScroll && weekStats.previousElementSibling !== calendarScroll) {
+      calendarScroll.after(weekStats);
+    }
+    if (filtersWrap && typesHelp && filtersWrap.nextElementSibling !== typesHelp) {
+      plannerCard.insertBefore(filtersWrap, typesHelp);
+    }
+  } else if (!mobile) {
+    if (legend && plannerTitleWrap && legend.parentElement === typesHelpBody) {
+      plannerTitleWrap.after(legend);
+    }
+    if (plannerHint && typesHelp) {
+      plannerCard.insertBefore(plannerHint, typesHelp);
+    }
+    if (weekStats && plannerTitleWrap && weekStats.parentElement !== plannerTitleWrap) {
+      plannerTitleWrap.append(weekStats);
+    }
+    if (filtersWrap && mobileScrollHint) {
+      plannerCard.insertBefore(filtersWrap, mobileScrollHint);
     }
   }
   if (changed) {
@@ -526,7 +542,6 @@ function subjectStyleVars(color) {
   const tokens = subjectColorTokens(color);
   if (!tokens) return '';
   return [
-    `--subject-color:${tokens.color}`,
     `--subject-ink-light:${tokens.light.ink}`,
     `--subject-bg-light:${tokens.light.bg}`,
     `--subject-border-light:${tokens.light.border}`,
@@ -815,7 +830,7 @@ function renderWeekCalendar(ctx) {
       count === 0 ? 'Sin bloques' : `${count} ${count === 1 ? 'bloque' : 'bloques'}`;
     html += `
       <div class="day-head${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}">
-        <span class="day-head-name">${day.name}${isToday ? '<span class="today-pill">Hoy</span>' : ''}</span>
+        <span class="day-head-name"><span class="day-head-label">${day.name}</span>${isToday ? '<span class="today-pill">Hoy</span>' : ''}</span>
         <span class="day-head-meta">${dateLabel} · ${countLabel}</span>
       </div>`;
   }

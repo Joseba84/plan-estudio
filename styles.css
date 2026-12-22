@@ -519,12 +519,12 @@ svg.svg-sprite {
 }
 
 .calendar {
-  min-width: 820px;
-  --gutter: 56px;
+  min-width: 51.25rem;
+  --gutter: 3.5rem;
 }
 
 .calendar.calendar--months {
-  min-width: 700px;
+  min-width: 43.75rem;
 }
 
 .calendar-head,
@@ -543,19 +543,30 @@ svg.svg-sprite {
 }
 
 .day-head {
-  padding: 8px 4px 11px;
+  min-width: 0;
+  padding: 8px 3px 11px;
   text-align: center;
 }
 
 .day-head-name {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 2px 5px;
+  max-width: 100%;
+  min-width: 0;
   font-family: var(--font-display);
   font-size: var(--text-base);
   font-weight: 600;
   line-height: 1.1;
+}
+
+.day-head-label {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .day-head.is-weekend .day-head-name {
@@ -567,6 +578,7 @@ svg.svg-sprite {
 }
 
 .today-pill {
+  flex: 0 0 auto;
   padding: 2px 5px;
   border-radius: 999px;
   background: var(--primary-soft);
@@ -576,6 +588,7 @@ svg.svg-sprite {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .day-head-meta {
@@ -585,6 +598,7 @@ svg.svg-sprite {
   font-family: var(--font-sans);
   font-size: var(--text-2xs);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .calendar-body {
@@ -667,7 +681,7 @@ svg.svg-sprite {
   top: calc(var(--top) * 1px);
   left: calc(var(--col) / var(--cols) * 100% + 4px);
   width: calc(100% / var(--cols) - 8px);
-  height: calc(var(--height) * 1px);
+  min-height: calc(var(--height) * 1px);
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -675,7 +689,7 @@ svg.svg-sprite {
   gap: 1px;
   margin: 0;
   padding: 5px 7px 5px 8px;
-  overflow: hidden;
+  overflow: visible;
   text-align: left;
   color: var(--ink);
   background: var(--block-bg);
@@ -782,10 +796,7 @@ svg.svg-sprite {
 
 .block-title {
   min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  display: block;
   font-size: var(--text-xs);
   font-weight: 650;
   line-height: 1.25;
@@ -813,17 +824,15 @@ svg.svg-sprite {
   font-weight: 700;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .block-meta {
   max-width: 100%;
-  overflow: hidden;
   color: var(--ink-soft);
   font-size: var(--text-2xs);
   line-height: 1.3;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   opacity: 0.88;
 }
 
@@ -843,9 +852,7 @@ svg.svg-sprite {
 
 .block--tiny .block-title {
   display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-size: var(--text-2xs);
 }
 
@@ -3655,138 +3662,6 @@ body.is-dragging-block * {
 }
 
 @media (max-width: 920px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-}
-
-@media (max-width: 640px) {
-  .app-shell {
-    padding: 18px 14px 28px;
-  }
-
-  .brand-mark {
-    width: 46px;
-    height: 46px;
-    border-radius: 14px;
-  }
-
-  .topbar {
-    align-items: flex-start;
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-
-  .topbar-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-
-  .planner-card {
-    padding: 16px 14px 12px;
-    border-radius: 18px;
-  }
-
-  .mobile-scroll-hint {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin: 0 2px 10px;
-    padding: 7px 10px;
-    border-radius: 9px;
-    background: var(--surface-2);
-    color: var(--muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-  }
-
-  .mobile-scroll-hint span {
-    color: var(--primary);
-    font-size: var(--text-sm);
-  }
-
-  .mobile-scroll-hint span:first-child {
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-
-  .planner-toolbar {
-    gap: 10px;
-  }
-
-  /* «Hoy» drops to its own line if a whole «Septiembre 2026» does not fit beside the arrows. */
-  .period-nav {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    justify-content: space-between;
-  }
-
-  .period-label {
-    flex: 1;
-    min-width: auto;
-    font-size: var(--text-xs);
-  }
-
-  .exam-extra {
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar {
-    grid-template-columns: 1fr;
-  }
-
-  .card {
-    padding: 18px;
-    border-radius: 18px;
-  }
-
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .span-2 {
-    grid-column: auto;
-  }
-
-  .type-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .modal form {
-    padding: 18px;
-  }
-
-  .modal-head h2 {
-    font-size: var(--text-xl);
-  }
-
-  .modal-actions {
-    flex-wrap: wrap;
-  }
-
-  .modal-spacer {
-    display: none;
-  }
-
-  .modal-actions .btn-ghost,
-  .modal-actions .btn-primary {
-    flex: 1;
-  }
-
-  .modal-actions .btn-danger-ghost {
-    order: 3;
-    width: 100%;
-  }
-}
-
-@media (max-width: 920px) {
   .app-shell {
     padding: 16px 12px 28px;
   }
@@ -3919,7 +3794,7 @@ body.is-dragging-block * {
     display: none;
   }
 
-  /* Planner: «Hoy» first. contents lets the title and one-line summary reorder. */
+  /* Planner: «Hoy» first; DOM order matches visual order and focus order. */
   .planner-card {
     display: flex;
     flex-direction: column;
@@ -3933,33 +3808,45 @@ body.is-dragging-block * {
   }
 
   #plannerTitle {
-    order: 1;
     margin: 0 0 10px;
     font-size: var(--text-xl);
   }
 
   .empty-onboarding {
-    order: 2;
     align-items: flex-start;
     padding: 14px;
   }
 
   .planner-toolbar {
-    order: 3;
     gap: 8px;
     margin-bottom: 10px;
   }
 
   .mobile-scroll-hint {
-    order: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 2px 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
   }
 
-  .calendar-scroll {
-    order: 5;
+  .mobile-scroll-hint span {
+    color: var(--primary);
+    font-size: var(--text-sm);
+  }
+
+  .mobile-scroll-hint span:first-child {
+    color: var(--muted);
+    font-size: var(--text-xs);
   }
 
   #weekStats {
-    order: 6;
     display: block;
     width: auto;
     margin: 12px 0 0;
@@ -3978,7 +3865,6 @@ body.is-dragging-block * {
   }
 
   .filters-wrap {
-    order: 7;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
@@ -3989,7 +3875,6 @@ body.is-dragging-block * {
 
   .types-help {
     display: block;
-    order: 8;
     margin-top: 8px;
     border-top: 1px solid var(--line);
   }
@@ -4234,6 +4119,7 @@ body.is-dragging-block * {
   }
 
   .layout {
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
@@ -4249,6 +4135,8 @@ body.is-dragging-block * {
 
   .period-nav {
     flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
     gap: 6px;
   }
 
@@ -4259,6 +4147,8 @@ body.is-dragging-block * {
 
   /* Long ranges («Diciembre 2026 – Enero 2027») wrap instead of clipping. */
   .period-label {
+    flex: 1;
+    min-width: 0;
     font-size: var(--text-xs);
     line-height: 1.25;
     white-space: normal;
