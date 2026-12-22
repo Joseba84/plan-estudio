@@ -1054,6 +1054,17 @@ test('share payload round-trips a plan with profile name, accents and dates', as
         notes: '',
         date: '2027-01-15',
         studyHours: 4.5,
+        studyPlan: false,
+      },
+      {
+        id: 'examen-2',
+        title: 'Examen de Latín',
+        type: 'examen',
+        day: 5,
+        start: '09:00',
+        end: '10:00',
+        date: '2027-01-15',
+        studyPlan: 'false',
       },
     ],
     autoStudy: {
@@ -1074,6 +1085,11 @@ test('share payload round-trips a plan with profile name, accents and dates', as
   const decoded = await decodeSharePayload(payload);
   assert.equal(decoded.profileName, 'Perfil de Ana');
   assert.deepEqual(decoded.state, normalizeState(sharedState));
+  // An exam without a plan keeps it off; a malformed flag falls back to on.
+  assert.deepEqual(
+    decoded.state.blocks.map((block) => block.studyPlan),
+    [null, false, true],
+  );
 });
 
 test('share payload handles empty plans and rejects invalid payloads', async () => {

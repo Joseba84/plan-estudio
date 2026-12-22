@@ -568,15 +568,20 @@ async function omitFirstPlanSession(page) {
   expect((await readActiveState(page)).skippedPlanSessions).toHaveLength(1);
 }
 
+async function addExam(page, exam, { studyPlan = true } = {}) {
+  await page.locator('#addExamBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await fillExamPlan(page, exam);
+  if (!studyPlan) await page.locator('#fStudyPlan').uncheck();
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+}
+
 // Fresh profile without auto study and one exam plan with an omitted session.
 async function startWithOmittedSession(page) {
   await freshPage(page);
   await page.locator('#autoEnabled').uncheck();
-  await page.locator('#addExamBtn').click();
-  await page.waitForSelector('#blockDialog[open]');
-  await fillExamPlan(page, { title: 'Examen de Química', subject: 'Química', date: isoPlusDays(10) });
-  await page.locator('#saveBtn').click();
-  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await addExam(page, { title: 'Examen de Química', subject: 'Química', date: isoPlusDays(10) });
   await omitFirstPlanSession(page);
 }
 
@@ -698,9 +703,11 @@ test('ficha del examen: regenerar plan con confirmación cancelada y aceptada', 
   expect(confirmMessage).toBe('');
   await page.locator('#fStudyWindowEnd').fill('16:00');
 
-  // Cancel keeps the plan, the omitted session and the stored exam unchanged.
+  // Cancel keeps the plan, the omitted session and the stored data unchanged.
   await page.locator('#fStudyHours').fill('3');
+  const storageBefore = await page.evaluate(() => ({ ...localStorage }));
   await page.locator('#examPlanBtn').click();
+  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual(storageBefore);
   expect(confirmMessage).toContain('y se restaurará 1 sesión omitida.');
   await expect(page.locator('#blockDialog')).toHaveAttribute('open', '');
   await expect(page.locator('#examPlanBtn')).toBeFocused();
@@ -728,6 +735,83 @@ test('ficha del examen: regenerar plan con confirmación cancelada y aceptada', 
   await expect(page.locator('.plan-edit-btn')).toBeFocused();
   await expect(page.locator('#planList .plan-summary')).toContainText('3 h objetivo');
   await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
+});
+
+test('ficha del examen: regenerar conserva las sesiones omitidas de otro examen', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoEnabled').uncheck();
+  // Física is earlier, so its plan does not depend on Química's.
+  await addExam(page, { title: 'Examen de Física', subject: 'Física', date: isoPlusDays(8) });
+  await addExam(page, { title: 'Examen de Química', subject: 'Química', date: isoPlusDays(10) });
+  const [physicsPlan, chemistryPlan] = [page.locator('.plan-item').nth(0), page.locator('.plan-item').nth(1)];
+  await physicsPlan.locator('.plan-session-omit').first().click();
+  await chemistryPlan.locator('.plan-session-omit').first().click();
+  let state = await readActiveState(page);
+  const physicsId = state.blocks.find((block) => block.subject === 'Física').id;
+  const physicsKeys = state.skippedPlanSessions.filter((key) => key.startsWith(`${physicsId}|`));
+  expect(physicsKeys).toHaveLength(1);
+  expect(state.skippedPlanSessions).toHaveLength(2);
+
+  await chemistryPlan.locator('.plan-edit-btn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#examPlanBtn').click();
+  await expect(page.locator('#toast')).toContainText('Plan de estudio regenerado');
+  state = await readActiveState(page);
+  expect(state.skippedPlanSessions).toEqual(physicsKeys);
+});
+
+test('ficha del examen: generar el plan de un examen pasado explica que no hay días', async ({ page }) => {
+  await freshPage(page);
+  await addExam(
+    page,
+    { title: 'Examen de Latín', subject: 'Latín', date: isoPlusDays(-2) },
+    { studyPlan: false },
+  );
+
+  await page.locator('.exam-item').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#examPlanBtn').click();
+  const pastText = 'El examen ya ha pasado: no quedan días previos para planificar estudio.';
+  await expect(page.locator('#toast')).toHaveText(pastText);
+  await expect(page.locator('#examPlanStatus')).toHaveText(pastText);
+  await expect(page.locator('#examPlanStatus')).toHaveClass(/is-warning/);
+  await page.locator('#cancelBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('.plan-item')).toHaveCount(0);
+  await expect(page.locator('.block--plan')).toHaveCount(0);
+});
+
+test('copia de seguridad: conserva exámenes sin plan y normaliza studyPlan malformado', async ({ page }) => {
+  await freshPage(page);
+  const exam = (id, extra) => ({
+    id, title: `Examen ${id}`, type: 'examen', day: 5, start: '09:00', end: '10:00', date: isoPlusDays(10), ...extra,
+  });
+  const blocks = [exam('sin-plan', { studyPlan: false }), exam('texto', { studyPlan: 'false' }), exam('ausente', {})];
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  await page.setInputFiles('#importProfileInput', {
+    name: 'copia.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ plan: { blocks } })),
+  });
+  await page.waitForSelector('#shareDialog[open]');
+  await page.locator('[data-share-action="import-new"]').click();
+  await page.waitForSelector('#shareDialog', { state: 'hidden' });
+  const studyPlans = (state) => Object.fromEntries(state.blocks.map((block) => [block.id, block.studyPlan]));
+  const expected = { 'sin-plan': false, texto: true, ausente: true };
+  expect(studyPlans(await readActiveState(page))).toEqual(expected);
+  await expect(page.locator('.plan-item')).toHaveCount(2);
+
+  // Exporting it again keeps the exam without a plan.
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#exportProfileBtn').click(),
+  ]);
+  const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+  expect(studyPlans(backup.plan)).toEqual(expected);
 });
 
 test('reserva automática: la materia se guarda sin espacios sobrantes', async ({ page }) => {

@@ -537,3 +537,40 @@ test('ficha del examen: generar el plan con el teclado y foco visible', async ({
   // Focus goes back to the exam that opened the card, not to BODY.
   await expect(page.locator('.exam-item')).toBeFocused();
 });
+
+test('omitir y restaurar con el teclado no dejan el foco en BODY', async ({ page }) => {
+  await freshPage(page);
+  await createExamWithPlan(page);
+
+  // Plan card: omitting moves focus to the exam's «Restaurar», restoring to «Editar».
+  await page.locator('.plan-session-omit').first().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#toast')).toContainText('Sesión omitida');
+  await expect(page.locator('.plan-restore-btn')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
+  await expect(page.locator('.plan-edit-btn')).toBeFocused();
+
+  // Calendar: omitting from the session dialog keeps focus in the calendar.
+  await page.locator('.block--plan').first().focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#planSessionDialog[open]');
+  await page.locator('[data-plan-session-action="omit"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#planSessionDialog', { state: 'hidden' });
+  expect(
+    await page.evaluate(() => document.querySelector('.calendar-scroll').contains(document.activeElement)),
+  ).toBe(true);
+
+  // Automatic suggestions: «Restaurar» hides itself and focus stays in its card.
+  await page.locator('.block--auto').first().focus();
+  await page.keyboard.press('Enter');
+  await waitForBlockDialogFocus(page);
+  await page.locator('#deleteBlockBtn').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await page.locator('#restoreAutoBtn').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#restoreAutoBtn')).toBeHidden();
+  await expect(page.locator('#autoEnd')).toBeFocused();
+});

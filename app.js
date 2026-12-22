@@ -1287,7 +1287,10 @@ function planSummary(plan) {
     };
   }
   if (plan.status === 'past') {
-    return { text: 'El examen ya ha pasado.', className: 'plan-summary is-warning' };
+    return {
+      text: 'El examen ya ha pasado: no quedan días previos para planificar estudio.',
+      className: 'plan-summary is-warning',
+    };
   }
 
   const autoLabel = plan.automaticTarget ? ' (auto)' : '';
@@ -1941,6 +1944,7 @@ function renderExamPlanField(exam) {
   examPlanStatus.textContent = summary.text;
   examPlanStatus.className = summary.className;
   examPlanBtn.textContent = plan ? 'Regenerar plan' : 'Generar plan';
+  return plan;
 }
 
 function openBlockDialog({ mode = 'create', block = null, prefill = null } = {}) {
@@ -3149,14 +3153,19 @@ examList.addEventListener('click', (event) => {
 });
 
 planList.addEventListener('click', (event) => {
-  const omitButton = event.target.closest('[data-plan-omit]');
-  if (omitButton) {
-    omitPlanSession(omitButton.dataset.planOmit);
-    return;
-  }
-  const restoreButton = event.target.closest('[data-restore-plan-exam]');
-  if (restoreButton) {
-    restorePlanSessions(restoreButton.dataset.restorePlanExam);
+  const skipButton = event.target.closest('[data-plan-omit], [data-restore-plan-exam]');
+  if (skipButton) {
+    const examId = skipButton.closest('.plan-item').querySelector('[data-plan-exam-id]')
+      .dataset.planExamId;
+    if (skipButton.dataset.planOmit) omitPlanSession(skipButton.dataset.planOmit);
+    else restorePlanSessions(examId);
+    // The pressed button is gone after the re-render: focus the exam's
+    // «Restaurar» (to undo an omission) or else its «Editar» button.
+    const id = CSS.escape(examId);
+    (
+      planList.querySelector(`[data-restore-plan-exam="${id}"]`) ||
+      planList.querySelector(`[data-plan-exam-id="${id}"]`)
+    )?.focus();
     return;
   }
   const editButton = event.target.closest('[data-plan-exam-id]');
@@ -3177,6 +3186,8 @@ restoreAutoBtn.addEventListener('click', () => {
   state.skippedAutoDates = [];
   persist();
   renderLive();
+  // The button hides itself: keep focus in its card, on the previous control.
+  autoEnd.focus();
   showToast('Sugerencias restauradas');
 });
 
@@ -3190,8 +3201,9 @@ planSessionContent.addEventListener('click', (event) => {
   const action = button.dataset.planSessionAction;
   const { key, examId } = pendingPlanSuggestion;
   if (action === 'omit') {
-    omitPlanSession(key);
+    // Close first: focus returns to the calendar, where renderLive keeps it.
     planSessionDialog.close();
+    omitPlanSession(key);
     return;
   }
   if (action === 'edit') {
@@ -3523,16 +3535,17 @@ function saveBlockForm({ planButton = false } = {}) {
     // The card stays open (focus on the button) and shows the new plan; the
     // page behind renders on close, so focus can return to the card's opener.
     pageStale = true;
-    renderExamPlanField({ id: editingId });
-  } else {
-    closeBlockDialog();
-    renderLive();
+    const plan = renderExamPlanField({ id: editingId });
+    // Without sessions (past exam, no free slots…) say why, not "generado".
+    if (plan.sessions.length === 0) showToast(planSummary(plan).text);
+    else showToast(regenerating ? 'Plan de estudio regenerado' : 'Plan de estudio generado');
+    return;
   }
+  closeBlockDialog();
+  renderLive();
 
   let toastMessage;
-  if (planButton) {
-    toastMessage = regenerating ? 'Plan de estudio regenerado' : 'Plan de estudio generado';
-  } else if (savedBlock.type === 'examen') {
+  if (savedBlock.type === 'examen') {
     toastMessage = wasEditing ? 'Examen actualizado' : 'Examen añadido';
   } else if (applyToSeries) {
     toastMessage = `Evento actualizado en ${selectedDays.length} ${
