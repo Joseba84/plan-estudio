@@ -135,15 +135,16 @@ function normalizeBlockInput(input) {
     (typeof value === 'string' && value.trim() === '')
       ? null
       : Number(value);
+  // Free texts are capped to the form maxlength so imported data stays bounded.
   return {
     title: String(input?.title ?? '').trim(),
     type,
-    subject: String(input?.subject ?? '').trim(),
+    subject: String(input?.subject ?? '').trim().slice(0, 40),
     day: Number(input?.day),
     start: String(input?.start ?? ''),
     end: String(input?.end ?? ''),
-    location: String(input?.location ?? '').trim(),
-    notes: String(input?.notes ?? '').trim(),
+    location: String(input?.location ?? '').trim().slice(0, 60),
+    notes: String(input?.notes ?? '').trim().slice(0, 300),
     date: isExam ? String(input?.date ?? '').trim() : '',
     studyHours: isExam ? optionalNumber(input?.studyHours) : null,
     seriesId: typeof input?.seriesId === 'string' ? input.seriesId.trim().slice(0, 100) : '',
@@ -338,7 +339,7 @@ export function normalizeState(raw) {
         if (!result.ok) return null;
         return {
           id:
-            typeof item.id === 'string' && item.id
+            typeof item.id === 'string' && item.id && item.id.length <= 100
               ? item.id
               : `block-restored-${index}-${Math.random().toString(36).slice(2, 8)}`,
           ...result.block,
@@ -785,6 +786,31 @@ function placeStudySession({
 
 export function planSessionKey(examId, dateISO, start) {
   return `${examId}|${dateISO}|${start}`;
+}
+
+// Exam fields that decide where its study sessions go (see buildStudyPlans).
+const EXAM_PLAN_FIELDS = [
+  'type',
+  'date',
+  'studyHours',
+  'studyWindowStart',
+  'studyWindowEnd',
+  'maxDailyMinutes',
+];
+
+/**
+ * Skipped session keys only match the plan they were skipped from. Drops the
+ * exam's keys when it is deleted (no `after`) or its plan inputs change, so
+ * stale keys neither linger nor hide sessions of the new plan.
+ */
+export function pruneSkippedPlanSessions(skippedKeys, before, after = null) {
+  const keys = Array.isArray(skippedKeys) ? skippedKeys : [];
+  if (before?.type !== 'examen') return keys;
+  if (after && EXAM_PLAN_FIELDS.every((field) => before[field] === after[field])) {
+    return keys;
+  }
+  const prefix = `${before.id}|`;
+  return keys.filter((key) => !key.startsWith(prefix));
 }
 
 /**

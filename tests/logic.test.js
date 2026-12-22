@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 
 import {
   DEFAULT_STATE,
@@ -28,12 +29,17 @@ import {
   normalizeState,
   parseLocalDate,
   planSessionKey,
+  pruneSkippedPlanSessions,
   startOfWeekDate,
   toLocalDateISO,
   validateBlock,
   weekdayFromISO,
 } from '../logic.js';
-import { decodeSharePayload, encodeSharePayload } from '../sharing.js';
+import {
+  SharePayloadTooLargeError,
+  decodeSharePayload,
+  encodeSharePayload,
+} from '../sharing.js';
 
 function baseState(overrides = {}) {
   return {
@@ -775,6 +781,105 @@ test('skipped exam plan sessions reduce the plan and can be restored', () => {
   assert.equal(restored.skippedSessionCount, 0);
 });
 
+test('pruneSkippedPlanSessions drops stale keys when an exam is rescheduled or deleted', () => {
+  const exam = {
+    id: 'ex1',
+    title: 'Examen de Química',
+    type: 'examen',
+    subject: 'Química',
+    day: 3,
+    start: '09:00',
+    end: '10:30',
+    date: '2026-12-30',
+    location: '',
+    notes: '',
+    studyHours: 2,
+    studyWindowStart: '09:00',
+    studyWindowEnd: '16:00',
+    maxDailyMinutes: 60,
+  };
+  const otherKey = 'ex2|2026-12-23|10:00';
+  const keys = ['ex1|2026-12-23|09:00', 'ex1|2026-12-24|09:00', otherKey];
+
+  // Creating a block or editing fields that do not move the plan keeps the keys.
+  assert.deepEqual(pruneSkippedPlanSessions(keys, null, exam), keys);
+  assert.deepEqual(
+    pruneSkippedPlanSessions(keys, exam, { ...exam, title: 'Final', start: '11:00', end: '12:00', notes: 'x' }),
+    keys,
+  );
+  // Any plan input change drops only this exam's keys.
+  for (const change of [
+    { date: '2027-01-08' },
+    { studyWindowStart: '10:00' },
+    { studyWindowEnd: '18:00' },
+    { studyHours: 3 },
+    { maxDailyMinutes: 90 },
+    { type: 'clase' },
+  ]) {
+    assert.deepEqual(
+      pruneSkippedPlanSessions(keys, exam, { ...exam, ...change }),
+      [otherKey],
+      JSON.stringify(change),
+    );
+  }
+  // Deleting the exam.
+  assert.deepEqual(pruneSkippedPlanSessions(keys, exam), [otherKey]);
+  assert.deepEqual(pruneSkippedPlanSessions(undefined, exam), []);
+
+  // Without pruning, a key from the old date can hide a session of the new plan.
+  const now = new Date(2026, 11, 22, 8, 0);
+  const autoStudy = { ...DEFAULT_STATE.autoStudy, enabled: false };
+  const first = buildStudyPlans({ blocks: [exam], autoStudy }, now)[0].sessions[0];
+  const key = planSessionKey('ex1', first.date, first.start);
+  const moved = { ...exam, date: '2027-01-06', day: 3 };
+  const stale = buildStudyPlans({ blocks: [moved], autoStudy, skippedPlanSessions: [key] }, now)[0];
+  assert.equal(stale.skippedSessionCount, 1);
+  const pruned = pruneSkippedPlanSessions([key], exam, moved);
+  const clean = buildStudyPlans({ blocks: [moved], autoStudy, skippedPlanSessions: pruned }, now)[0];
+  assert.equal(clean.skippedSessionCount, 0);
+  assert.equal(clean.sessions.length, stale.sessions.length + 1);
+});
+
+test('normalizeState caps free texts and long ids without dropping blocks', () => {
+  const normalized = normalizeState({
+    blocks: [
+      {
+        id: 'x'.repeat(101),
+        title: 'Clase',
+        type: 'clase',
+        subject: 's'.repeat(50),
+        day: 1,
+        start: '10:00',
+        end: '11:00',
+        location: 'l'.repeat(80),
+        notes: 'n'.repeat(400),
+      },
+      {
+        id: 'block-ok',
+        title: 'Estudio',
+        type: 'estudio',
+        subject: ' Física ',
+        day: 2,
+        start: '10:00',
+        end: '11:00',
+        location: 'Casa',
+        notes: 'Repasar',
+      },
+    ],
+  });
+  assert.equal(normalized.blocks.length, 2);
+  const [long, regular] = normalized.blocks;
+  assert.notEqual(long.id, 'x'.repeat(101));
+  assert.ok(long.id.length <= 100);
+  assert.equal(long.subject.length, 40);
+  assert.equal(long.location.length, 60);
+  assert.equal(long.notes.length, 300);
+  assert.equal(regular.id, 'block-ok');
+  assert.equal(regular.subject, 'Física');
+  assert.equal(regular.location, 'Casa');
+  assert.equal(regular.notes, 'Repasar');
+});
+
 test('normalizeState migrates v1 data and preserves subject styles', () => {
   const migrated = normalizeState({
     blocks: [],
@@ -917,4 +1022,20 @@ test('share payload handles empty plans and rejects invalid payloads', async () 
     () => decodeSharePayload('u.' + Buffer.from('{"v":2}').toString('base64url')),
     /inválido/,
   );
+});
+
+test('share payload rejects links that inflate beyond 256 KB', async () => {
+  const json = JSON.stringify({ v: 1, name: 'Grande', plan: { blocks: [], padding: 'a'.repeat(300 * 1024) } });
+  const payload = `z.${zlib.deflateRawSync(Buffer.from(json)).toString('base64url')}`;
+  assert.ok(payload.length < 50000);
+  await assert.rejects(() => decodeSharePayload(payload), (error) => {
+    assert.ok(error instanceof SharePayloadTooLargeError);
+    assert.match(error.message, /demasiado grande/);
+    return true;
+  });
+
+  // Just under the limit still decodes.
+  const fits = JSON.stringify({ v: 1, name: 'Justo', plan: { blocks: [], padding: 'a'.repeat(200 * 1024) } });
+  const fitsPayload = `z.${zlib.deflateRawSync(Buffer.from(fits)).toString('base64url')}`;
+  assert.equal((await decodeSharePayload(fitsPayload)).profileName, 'Justo');
 });

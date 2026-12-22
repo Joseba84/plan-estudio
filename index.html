@@ -151,7 +151,7 @@
         </div>
       </header>
 
-      <div class="profile-bar">
+      <div class="profile-bar" role="region" aria-label="Perfil">
         <div class="profile-bar-main">
           <button
             type="button"
@@ -206,6 +206,7 @@
                 id="viewWeekBtn"
                 role="tab"
                 aria-selected="true"
+                tabindex="0"
                 aria-controls="calendar"
               >
                 Semana
@@ -216,6 +217,7 @@
                 id="viewMonthsBtn"
                 role="tab"
                 aria-selected="false"
+                tabindex="-1"
                 aria-controls="calendar"
               >
                 2 meses
@@ -290,7 +292,7 @@
           </p>
 
           <div class="calendar-scroll" tabindex="0" aria-label="Calendario semanal, desplázate horizontalmente si es necesario">
-            <div class="calendar" id="calendar"></div>
+            <div class="calendar" id="calendar" role="tabpanel" aria-labelledby="viewWeekBtn"></div>
           </div>
 
           <p class="planner-hint">

@@ -4,7 +4,7 @@
   --surface-2: #f8f4ec;
   --ink: #27231c;
   --ink-soft: #514a3f;
-  --muted: #7d7566;
+  --muted: #655e50;
   --line: #e4dccd;
   --line-strong: #d3c8b5;
   --input-bg: #fffefb;
@@ -12,6 +12,7 @@
   --primary: #2f5b4f;
   --primary-hover: #264a40;
   --primary-soft: #e7f0ec;
+  --focus-ring: var(--primary);
   --danger: #b4483b;
   --danger-soft: #fbeae6;
   --radius-lg: 22px;
@@ -200,7 +201,7 @@ svg.svg-sprite {
 }
 
 .btn:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -281,7 +282,7 @@ svg.svg-sprite {
 }
 
 .icon-btn:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -443,7 +444,7 @@ svg.svg-sprite {
 
 .view-toggle-btn:focus-visible,
 .btn-today:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -513,7 +514,7 @@ svg.svg-sprite {
 }
 
 .calendar-scroll:focus-visible {
-  outline: 2px solid rgba(47, 91, 79, 0.3);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 4px;
   border-radius: 10px;
 }
@@ -923,7 +924,7 @@ svg.svg-sprite {
 }
 
 .month-cell.is-outside .month-day {
-  color: #b7ad9c;
+  color: #6f6859;
   cursor: default;
 }
 
@@ -934,11 +935,11 @@ svg.svg-sprite {
 
 .month-cell.is-outside .month-day:hover {
   background: transparent;
-  color: #b7ad9c;
+  color: #6f6859;
 }
 
 .month-day:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -987,7 +988,6 @@ svg.svg-sprite {
 .month-event-time {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
-  opacity: 0.9;
 }
 
 .month-event:focus-visible {
@@ -1133,7 +1133,7 @@ svg.svg-sprite {
 }
 
 .switch input:focus-visible + .switch-track {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1218,7 +1218,7 @@ svg.svg-sprite {
 
 .field input::placeholder,
 .field textarea::placeholder {
-  color: #aaa08f;
+  color: #6f685b;
 }
 
 .field input[aria-invalid="true"] {
@@ -1271,7 +1271,7 @@ svg.svg-sprite {
 }
 
 .day-check input:focus-visible + span {
-  outline: 3px solid rgba(47, 91, 79, 0.26);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1295,7 +1295,7 @@ svg.svg-sprite {
 }
 
 .day-checks--form .day-check input:focus-visible + span {
-  outline: 3px solid rgba(47, 91, 79, 0.26);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1442,7 +1442,7 @@ svg.svg-sprite {
 }
 
 .plan-edit-btn:focus-visible {
-  outline: 2px solid rgba(47, 91, 79, 0.35);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -1519,7 +1519,7 @@ svg.svg-sprite {
 }
 
 .plan-session-omit:focus-visible {
-  outline: 3px solid rgba(180, 72, 59, 0.25);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1561,7 +1561,7 @@ svg.svg-sprite {
 }
 
 .plan-session-btn:focus-visible {
-  outline: 3px solid rgba(47, 114, 112, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1622,7 +1622,7 @@ svg.svg-sprite {
 }
 
 .exam-item:focus-visible {
-  outline: 3px solid rgba(180, 72, 59, 0.25);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1748,7 +1748,7 @@ svg.svg-sprite {
 }
 
 .profile-current:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1839,7 +1839,7 @@ svg.svg-sprite {
 }
 
 .share-plan-btn:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1918,7 +1918,7 @@ svg.svg-sprite {
 }
 
 .profile-select-btn:focus-visible {
-  outline: 3px solid rgba(47, 91, 79, 0.28);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -2222,7 +2222,7 @@ svg.svg-sprite {
 }
 
 .download-card .btn:focus-visible {
-  outline-color: rgba(255, 255, 255, 0.65);
+  outline-color: #fff;
 }
 
 .install-status {
@@ -2324,7 +2324,7 @@ svg.svg-sprite {
 }
 
 .link-btn:focus-visible {
-  outline: 2px solid rgba(47, 91, 79, 0.35);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -2484,7 +2484,7 @@ svg.svg-sprite {
 }
 
 .type-option input:focus-visible + .type-option-body {
-  outline: 3px solid rgba(47, 91, 79, 0.25);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -2566,6 +2566,18 @@ svg.svg-sprite {
 
 :focus-visible {
   scroll-margin: 16px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* ---------- Búsqueda, filtros y materias ---------- */
@@ -3194,7 +3206,8 @@ body.is-dragging-block * {
   background: rgba(13, 17, 26, 0.86);
 }
 
-:root[data-theme="dark"] .profile-avatar {
+:root[data-theme="dark"] .profile-avatar,
+:root[data-theme="dark"] .profile-active-badge {
   color: #06101f;
 }
 
@@ -3357,6 +3370,11 @@ body.is-dragging-block * {
   color: #6f7c94;
 }
 
+:root[data-theme="dark"] .field input::placeholder,
+:root[data-theme="dark"] .field textarea::placeholder {
+  color: var(--muted);
+}
+
 :root[data-theme="dark"] .action-sheet-btn--danger small {
   color: #e0aaa0;
 }
@@ -3410,7 +3428,7 @@ body.is-dragging-block * {
 }
 
 :root[data-theme="dark"] .month-cell.is-outside .month-day {
-  color: #5b6a86;
+  color: #8b99b8;
 }
 
 :root[data-theme="dark"] .day-empty {
@@ -3444,13 +3462,6 @@ body.is-dragging-block * {
 :root[data-theme="dark"] .field textarea:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(91, 157, 255, 0.2);
-}
-
-:root[data-theme="dark"] .btn:focus-visible,
-:root[data-theme="dark"] .icon-btn:focus-visible,
-:root[data-theme="dark"] .profile-current:focus-visible,
-:root[data-theme="dark"] .share-plan-btn:focus-visible {
-  outline-color: rgba(91, 157, 255, 0.5);
 }
 
 @media (prefers-contrast: more) {
@@ -3753,6 +3764,34 @@ body.is-dragging-block * {
     min-height: 42px;
   }
 
+  /* Touch targets of at least 44×44 px */
+  .day-checks {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .day-check span,
+  .day-checks--form .day-check span {
+    height: 44px;
+  }
+
+  .plan-session-omit {
+    width: 44px;
+    min-height: 44px;
+  }
+
+  .plan-edit-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+
+  .footer-actions .link-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
   .layout {
     gap: 16px;
   }
@@ -3943,7 +3982,7 @@ body.is-dragging-block * {
   }
 
   .mobile-day-tab:focus-visible {
-    outline: 3px solid rgba(47, 91, 79, 0.3);
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
@@ -4067,7 +4106,6 @@ body.is-dragging-block * {
   .mobile-block-time span {
     color: var(--ink-soft);
     font-weight: 600;
-    opacity: 0.78;
   }
 
   .mobile-block-body {
@@ -4429,6 +4467,13 @@ body.is-dragging-block * {
     bottom: 18px;
     max-width: calc(100vw - 32px);
     text-align: center;
+  }
+}
+
+/* Seven columns would drop below 44 px: wrap days into 4 + 3. */
+@media (max-width: 399px) {
+  .mobile-day-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

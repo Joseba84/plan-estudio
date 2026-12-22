@@ -34,14 +34,37 @@ async function deflateBytes(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+// A short link can inflate to megabytes, so decompression stops past this size.
+const MAX_SHARE_JSON_BYTES = 256 * 1024;
+
+export class SharePayloadTooLargeError extends Error {
+  constructor() {
+    super('El plan compartido es demasiado grande para abrirlo');
+    this.name = 'SharePayloadTooLargeError';
+  }
+}
+
 async function inflateBytes(bytes) {
   if (typeof DecompressionStream !== 'function') {
     throw new Error('Este navegador no puede abrir planes comprimidos');
   }
-  const stream = new Blob([bytes])
+  const reader = new Blob([bytes])
     .stream()
-    .pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+    .pipeThrough(new DecompressionStream('deflate-raw'))
+    .getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_SHARE_JSON_BYTES) {
+      reader.cancel().catch(() => {});
+      throw new SharePayloadTooLargeError();
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
 export async function encodeSharePayload(profileName, planState) {

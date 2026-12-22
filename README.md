@@ -13,15 +13,15 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
 - **Plan de estudio por examen inteligente:** calcula cuánto tiempo libre tienes antes del examen y reparte sesiones de 30–60 minutos evitando clases, actividades, reservas automáticas y otros exámenes. Puedes configurar **horas objetivo, franja horaria, límite diario** (2 h por defecto) y la app reserva una **sesión final de repaso** con las sesiones de estudio espaciadas. Por defecto usa la franja 09:00–20:00 para evitar horas muy tardías. Las sesiones sugeridas aparecen en el calendario semanal y en la vista de dos meses.
 - **Recordatorios locales:** cada bloque puede tener un aviso (5, 10, 15, 30 min, 1 h o 1 día antes). Se activan desde el pie de página o al guardar un bloque con recordatorio y usan notificaciones locales de la PWA mientras la app esté abierta o instalada; no hay servidor push.
-- **Copia de seguridad JSON:** desde Perfiles puedes exportar el perfil activo a un archivo `.json` e importarlo después como perfil nuevo o sustituyendo el actual.
+- **Copia de seguridad JSON:** desde Perfiles puedes exportar el perfil activo a un archivo `.json` e importarlo después como perfil nuevo o sustituyendo el actual. El archivo es texto legible, no cifrado; se rechazan archivos de más de 1 MB.
 - **Eventos multidía en conjunto:** los bloques creados en varios días comparten un grupo; al editar uno aparece la opción de aplicar cambios o eliminar todos los días del evento.
 - **Sugerencias eliminables y restaurables:** las sugerencias de reserva automática se pueden omitir por fecha desde su diálogo («Eliminar sugerencia») y las sesiones del plan de examen se pueden omitir desde el bloque del calendario, desde su tarjeta o eliminando una sesión concreta; luego se pueden restaurar desde el panel de reserva automática o desde el plan de estudio.
 - **Buscador, filtros y materias:** busca por texto, filtra por tipo o materia y personaliza **color y etiqueta por materia**.
 - **Arrastrar, redimensionar y acciones rápidas:** en escritorio puedes arrastrar bloques entre días/horas y redimensionarlos desde su borde inferior; en móvil, una pulsación larga abre acciones para editar, duplicar, mover de día o eliminar.
 - **Onboarding, plantillas y guía rápida:** los perfiles vacíos muestran un panel con plantillas (Universidad, Oposiciones, Entrenamiento) y una guía rápida en el pie.
-- **Tema oscuro en negro y azul y accesibilidad:** conmutador de tema claro/oscuro persistente (oscuro con fondo negro/azul marino y acentos azules), soporte de `prefers-color-scheme`, foco visible, etiquetas ARIA y modo de alto contraste.
+- **Tema oscuro en negro y azul y accesibilidad:** conmutador de tema claro/oscuro persistente (oscuro con fondo negro/azul marino y acentos azules), soporte de `prefers-color-scheme`, contraste AA, foco visible y opaco, objetivos táctiles de al menos 44 px en móvil, pestañas navegables con flechas, etiquetas ARIA y modo de alto contraste.
 - **Persistencia por usuario (perfiles locales):** cada perfil guarda su propio plan, exámenes, estilos de materias y ajustes en `localStorage`. Puedes crear, cambiar y eliminar perfiles desde la cabecera; los datos de cada perfil quedan separados en este navegador y siguen ahí al recargar o cerrar la página.
-- **Compartir plan:** botón «Compartir plan» junto al perfil activo. Genera un enlace autocontenido (el plan viaja comprimido en el hash de la URL, sin backend) que se puede copiar o enviar con la hoja nativa de compartir del móvil. Quien lo abre puede importarlo como **perfil nuevo** o **sustituir su plan actual**.
+- **Compartir plan:** botón «Compartir plan» junto al perfil activo. Genera un enlace autocontenido (el plan viaja comprimido y codificado, no cifrado, en el hash de la URL, sin backend) que se puede copiar o enviar con la hoja nativa de compartir del móvil. Quien lo abre puede importarlo como **perfil nuevo** o **sustituir su plan actual**.
 - **Instalable como app (PWA) en Android e iOS:** incluye `manifest.webmanifest`, iconos, service worker y una sección **«Descargar app»** en la propia web. En Android se instala desde Chrome; en iPhone/iPad desde Safari con «Compartir → Añadir a pantalla de inicio». Funciona sin conexión y se actualiza automáticamente. No requiere tiendas ni genera APK/IPA. **Cuando se abre en modo app (standalone) se ocultan la sección «Descargar app» y el enlace «Instalar app» del pie.**
 - **Diseño mobile first**: en móvil la vista semanal usa un selector de días y una agenda vertical táctil (sin scroll horizontal), los botones y formularios están adaptados al tacto y la vista de dos meses usa indicadores compactos. En pantallas grandes se muestra la cuadrícula semanal completa. Incluye impresión del horario y opción de restablecer el plan de ejemplo.
 - **Sin build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages; pruebas E2E con Playwright y CI en GitHub Actions.
@@ -64,7 +64,7 @@ Las pruebas unitarias de la lógica usan el runner de Node:
 npm test
 ```
 
-Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize y compartir) usan Playwright:
+Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize, compartir y accesibilidad: axe-core en claro/oscuro a 360, 390, 768 y 1280 px, objetivos táctiles de 44 px y navegación por teclado) usan Playwright y `@axe-core/playwright`:
 
 ```bash
 npm install
@@ -105,13 +105,14 @@ No genera APK ni IPA: para publicar en Google Play o App Store habría que empaq
 
 ## Compartir un plan
 
-El botón **«Compartir plan»** (junto al perfil activo) genera un enlace con el plan del perfil actual codificado y comprimido en el hash de la URL (`#plan=...`):
+El botón **«Compartir plan»** (junto al perfil activo) genera un enlace con el plan del perfil actual comprimido y codificado en el hash de la URL (`#plan=...`):
 
 - No usa servidor ni base de datos: el plan viaja dentro del propio enlace.
+- El plan va **comprimido y codificado, no cifrado**: cualquiera que tenga el enlace puede leerlo e importarlo.
 - Se puede copiar al portapapeles o abrir la hoja nativa de compartir del dispositivo (`navigator.share`) si está disponible.
 - El enlace incluye el nombre del perfil y el plan (bloques, exámenes y reserva automática); no incluye otros perfiles ni datos de la cuenta.
 - Al abrir el enlace, la app muestra una vista previa y permite **crear un perfil nuevo** con ese plan o **sustituir el plan del perfil activo**, previa confirmación.
-- Los enlaces inválidos o incompletos se rechazan y limpian el hash de la URL.
+- Los enlaces inválidos, incompletos o que al descomprimirse superan 256 KB se rechazan con un aviso y limpian el hash de la URL.
 
 ## Perfiles y persistencia
 

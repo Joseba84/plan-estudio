@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { decodeSharePayload } from '../../sharing.js';
 
 function isoPlusDays(days) {
@@ -562,6 +563,117 @@ test('sugerencias automáticas y de examen se pueden omitir y restaurar', async 
   await expect(page.locator('#fTitle')).toHaveValue('Examen de Filosofía');
   await page.locator('#cancelBtn').click();
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
+});
+
+async function fillExamPlan(page, { title, subject, date }) {
+  await page.locator('#fTitle').fill(title);
+  await page.locator('#fSubject').fill(subject);
+  await page.locator('#fStart').fill('09:00');
+  await page.locator('#fEnd').fill('10:30');
+  await page.locator('#fDate').fill(date);
+  await page.locator('#fStudyHours').fill('2');
+  await page.locator('#fStudyWindowStart').fill('09:00');
+  await page.locator('#fStudyWindowEnd').fill('16:00');
+  await page.locator('#fMaxDaily').selectOption('60');
+}
+
+async function editExamFromPlan(page, changes) {
+  await page.locator('.plan-edit-btn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  for (const [selector, value] of Object.entries(changes)) {
+    await page.locator(selector).fill(value);
+  }
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+}
+
+async function omitFirstPlanSession(page) {
+  await page.locator('.plan-session-omit').first().click();
+  await expect(page.locator('.plan-restore-btn')).toContainText('Restaurar 1 sesión omitida');
+  expect((await readActiveState(page)).skippedPlanSessions).toHaveLength(1);
+}
+
+test('examen: reprogramarlo o eliminarlo limpia sus sesiones omitidas', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoEnabled').uncheck();
+  await page.locator('#addExamBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await fillExamPlan(page, { title: 'Examen de Química', subject: 'Química', date: isoPlusDays(10) });
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await omitFirstPlanSession(page);
+
+  // Cambiar solo el título conserva la sesión omitida.
+  await editExamFromPlan(page, { '#fTitle': 'Examen final de Química' });
+  expect((await readActiveState(page)).skippedPlanSessions).toHaveLength(1);
+  await expect(page.locator('.plan-restore-btn')).toContainText('Restaurar 1 sesión omitida');
+
+  // Cambiar la franja de estudio deja la clave obsoleta: se limpia.
+  await editExamFromPlan(page, { '#fStudyWindowStart': '10:00' });
+  expect((await readActiveState(page)).skippedPlanSessions).toEqual([]);
+  await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
+
+  // Cambiar la fecha también.
+  await omitFirstPlanSession(page);
+  await editExamFromPlan(page, { '#fDate': isoPlusDays(12) });
+  expect((await readActiveState(page)).skippedPlanSessions).toEqual([]);
+  await expect(page.locator('.plan-restore-btn')).toHaveCount(0);
+
+  // Eliminar el examen no deja claves huérfanas.
+  await omitFirstPlanSession(page);
+  await page.locator('.plan-edit-btn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#deleteBlockBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  const state = await readActiveState(page);
+  expect(state.blocks.some((block) => block.type === 'examen')).toBe(false);
+  expect(state.skippedPlanSessions).toEqual([]);
+});
+
+test('reserva automática: la materia se guarda sin espacios sobrantes', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoSubject').fill('  Química ');
+  await page.waitForFunction(() => document.querySelector('.block--auto .block-title')?.textContent === 'Estudiar Química');
+  expect((await readActiveState(page)).autoStudy.subject).toBe('Química');
+  const options = await page.locator('#filterSubject option').evaluateAll((els) => els.map((el) => el.value));
+  expect(options).toContain('Química');
+  expect(options.some((value) => value !== value.trim())).toBe(false);
+  await page.locator('#filterSubject').selectOption('Química');
+  await expect(page.locator('.block--auto')).toHaveCount(6);
+});
+
+test('restablecer el plan de ejemplo limpia los filtros activos', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#searchInput').fill('zzz-no-existe');
+  await expect(page.locator('.block')).toHaveCount(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#resetBtn').click();
+  await expect(page.locator('#toast')).toContainText('Plan de ejemplo restablecido');
+  await expect(page.locator('#searchInput')).toHaveValue('');
+  await expect(page.locator('#clearFiltersBtn')).toBeHidden();
+  await expect(page.locator('.block')).toHaveCount(7);
+});
+
+test('límites de tamaño: copia de seguridad de más de 1 MB y enlace que se descomprime a más de 256 KB', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  await page.setInputFiles('#importProfileInput', {
+    name: 'grande.json',
+    mimeType: 'application/json',
+    buffer: Buffer.alloc(1024 * 1024 + 1, ' '),
+  });
+  await expect(page.locator('#toast')).toContainText('demasiado grande (máximo 1 MB)');
+  await expect(page.locator('#shareDialog')).toBeHidden();
+  await page.locator('#closeProfileDialog').click();
+
+  const json = JSON.stringify({ v: 1, name: 'Grande', plan: { blocks: [], padding: 'a'.repeat(300 * 1024) } });
+  const payload = `z.${zlib.deflateRawSync(Buffer.from(json)).toString('base64url')}`;
+  await page.goto(`./#plan=${payload}`, { waitUntil: 'networkidle' });
+  await expect(page.locator('#toast')).toContainText('El plan compartido es demasiado grande');
+  await expect(page.locator('#shareDialog')).toBeHidden();
+  expect(page.url()).not.toContain('#plan=');
+  await expect(page.locator('.block').first()).toBeVisible();
 });
 
 test('PWA: service worker, caché y recarga sin conexión', async ({ page, context }) => {

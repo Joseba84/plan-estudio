@@ -31,6 +31,7 @@ import {
   parseLocalDate,
   examStudyTitle,
   planSessionKey,
+  pruneSkippedPlanSessions,
   startOfMonthDate,
   startOfWeekDate,
   toLocalDateISO,
@@ -54,7 +55,11 @@ import {
   saveProfileState,
   saveProfilesToStorage,
 } from './storage.js';
-import { decodeSharePayload, encodeSharePayload } from './sharing.js';
+import {
+  SharePayloadTooLargeError,
+  decodeSharePayload,
+  encodeSharePayload,
+} from './sharing.js';
 
 const HOUR_PX = 60; // Keep in sync with --hour-height in styles.css
 
@@ -588,6 +593,9 @@ function renderPeriodControls() {
   viewWeekBtn.setAttribute('aria-selected', String(isWeek));
   viewMonthsBtn.classList.toggle('is-active', !isWeek);
   viewMonthsBtn.setAttribute('aria-selected', String(!isWeek));
+  viewWeekBtn.tabIndex = isWeek ? 0 : -1;
+  viewMonthsBtn.tabIndex = isWeek ? -1 : 0;
+  calendar.setAttribute('aria-labelledby', isWeek ? 'viewWeekBtn' : 'viewMonthsBtn');
 
   if (isWeek) {
     periodLabel.textContent = formatWeekRange(weekStart);
@@ -653,16 +661,16 @@ function renderBlock(block, range) {
   const meta = metaParts.join(' · ');
 
   const dayName = dayById(block.day).name;
-  const typeLabel = isPlan
-    ? 'Plan de examen'
-    : BLOCK_TYPES[block.type]?.label || 'Bloque';
+  const typeLabel = BLOCK_TYPES[block.type]?.label || 'Bloque';
+  // Starts with the visible text (title, time, meta) so the name contains the label.
+  const visibleText = `${block.title}, ${formatTimeRange(block.start, block.end)}${meta ? `, ${meta}` : ''}`;
   let ariaLabel;
   if (isPlan) {
-    ariaLabel = `Plan de examen: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sesión sugerida; pulsa para omitirla o editar el examen.`;
+    ariaLabel = `${visibleText}. ${dayName}. Sesión sugerida; pulsa para omitirla o editar el examen.`;
   } else if (isAuto) {
-    ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Sugerencia automática; pulsa para fijarla o eliminarla.`;
+    ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}, sugerencia automática; pulsa para fijarla o eliminarla.`;
   } else {
-    ariaLabel = `${typeLabel}: ${block.title}. ${dayName}, de ${block.start} a ${block.end}. Pulsa para editar.`;
+    ariaLabel = `${visibleText}. ${dayName}. ${typeLabel}. Pulsa para editar.`;
   }
 
   const occurrenceDate = block.occurrenceDate || block.date || '';
@@ -836,10 +844,10 @@ function renderMonthsView(ctx) {
         if (event.kind === 'exam') {
           const block = event.block;
           const label = `Examen ${block.subject || block.title}`;
-          html += `<button type="button" class="month-event month-event--exam" data-exam-id="${escapeHtml(block.id)}" title="${escapeHtml(`Examen: ${block.title} · ${formatTimeRange(block.start, block.end)}`)}" aria-label="${escapeHtml(`Examen: ${block.title}, ${formatTimeRange(block.start, block.end)}`)}"><span class="month-event-title">${escapeHtml(label)}</span><span class="month-event-time">${escapeHtml(block.start)}</span></button>`;
+          html += `<button type="button" class="month-event month-event--exam" data-exam-id="${escapeHtml(block.id)}" title="${escapeHtml(`Examen: ${block.title} · ${formatTimeRange(block.start, block.end)}`)}" aria-label="${escapeHtml(`${label}, ${formatTimeRange(block.start, block.end)}`)}"><span class="month-event-title">${escapeHtml(label)}</span> <span class="month-event-time">${escapeHtml(block.start)}</span></button>`;
         } else {
           const session = event.session;
-          html += `<button type="button" class="month-event month-event--plan" data-plan-date="${session.date}" title="${escapeHtml(`${session.title} · ${formatTimeRange(session.start, session.end)}`)}" aria-label="${escapeHtml(`${session.title}, ${formatTimeRange(session.start, session.end)}`)}"><span class="month-event-title">${escapeHtml(session.title)}</span><span class="month-event-time">${escapeHtml(session.start)}</span></button>`;
+          html += `<button type="button" class="month-event month-event--plan" data-plan-date="${session.date}" title="${escapeHtml(`${session.title} · ${formatTimeRange(session.start, session.end)}`)}" aria-label="${escapeHtml(`${session.title}, ${formatTimeRange(session.start, session.end)}`)}"><span class="month-event-title">${escapeHtml(session.title)}</span> <span class="month-event-time">${escapeHtml(session.start)}</span></button>`;
         }
       }
       if (hiddenCount > 0) {
@@ -851,7 +859,7 @@ function renderMonthsView(ctx) {
         const routineLabel = routineTypes
           .map((type) => BLOCK_TYPES[type]?.label || type)
           .join(', ');
-        html += `<span class="month-routine" title="Rutina semanal: ${escapeHtml(routineLabel)}" aria-label="Rutina semanal: ${escapeHtml(routineLabel)}">${routineTypes
+        html += `<span class="month-routine" role="img" title="Rutina semanal: ${escapeHtml(routineLabel)}" aria-label="Rutina semanal: ${escapeHtml(routineLabel)}">${routineTypes
           .map((type) => `<span class="legend-dot type-${type}"></span>`)
           .join('')}</span>`;
       }
@@ -950,14 +958,17 @@ function renderMobileWeekCalendar(ctx) {
       <button
         type="button"
         role="tab"
+        id="mobile-tab-${dateISO}"
         aria-selected="${isSelected}"
+        aria-controls="mobileDayPanel"
+        tabindex="${isSelected ? 0 : -1}"
         class="mobile-day-tab${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}"
         data-mobile-date="${dateISO}"
-        aria-label="${day.name} ${date.getDate()} ${monthLong(date)}, ${countLabel}"
       >
         <span class="mobile-day-tab-name">${day.short}</span>
         <span class="mobile-day-tab-date">${date.getDate()}</span>
-        <span class="mobile-day-tab-count">${count > 0 ? count : '·'}</span>
+        <span class="sr-only"> de ${monthLong(date)}, ${countLabel}</span>
+        <span class="mobile-day-tab-count" aria-hidden="true">${count > 0 ? count : '·'}</span>
       </button>`;
   }
 
@@ -981,7 +992,7 @@ function renderMobileWeekCalendar(ctx) {
       : `${selectedBlocks.length} ${selectedBlocks.length === 1 ? 'bloque' : 'bloques'} · ${formatDuration(totalMinutes)}`;
 
   html += `
-    <section class="mobile-day-panel" aria-label="${selectedDay.name} ${selectedDate.getDate()} ${monthLong(selectedDate)}">
+    <section class="mobile-day-panel" id="mobileDayPanel" role="tabpanel" aria-labelledby="mobile-tab-${selectedDateISO}">
       <div class="mobile-day-head">
         <h3 class="mobile-day-title">${selectedDay.name} ${selectedDate.getDate()}</h3>
         <span class="mobile-day-summary">${summary}</span>
@@ -1212,7 +1223,6 @@ function renderExams() {
             type="button"
             class="exam-item"
             data-exam-id="${escapeHtml(exam.id)}"
-            aria-label="Editar examen: ${escapeHtml(exam.title)}"
           >
             ${badge}
             <span class="exam-info">
@@ -1452,6 +1462,16 @@ function openPlanSuggestionDialog(key) {
   if (!planSessionDialog.open) planSessionDialog.showModal();
 }
 
+// Re-rendering the calendar drops the focused element: move focus to the same
+// block if it is still shown, else to the selected day tab or the calendar.
+function restoreCalendarFocus(blockId) {
+  const target =
+    (blockId && calendar.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)) ||
+    calendar.querySelector('.mobile-day-tab[aria-selected="true"]') ||
+    calendarScroll;
+  target.focus();
+}
+
 function renderLive() {
   syncFilterSubjectOptions();
   const now = new Date();
@@ -1461,8 +1481,10 @@ function renderLive() {
     plans,
     weekData: viewMode === 'week' ? buildWeekData(plans, now) : null,
   };
+  const focused = calendar.contains(document.activeElement) ? document.activeElement : null;
   renderPeriodControls();
   renderCalendar(ctx);
+  if (focused) restoreCalendarFocus(focused.dataset.blockId);
   renderStats(ctx);
   renderExams();
   renderPlanCard(ctx);
@@ -1498,10 +1520,10 @@ function updateNotificationUi() {
   notificationBtn.disabled = false;
   if (permission === 'granted') {
     notificationBtn.textContent = 'Avisos activados';
-    notificationBtn.setAttribute('aria-label', 'Avisos locales activados');
+    notificationBtn.setAttribute('aria-label', 'Avisos activados en este navegador');
   } else if (permission === 'denied') {
     notificationBtn.textContent = 'Avisos bloqueados';
-    notificationBtn.setAttribute('aria-label', 'Avisos locales bloqueados en el navegador');
+    notificationBtn.setAttribute('aria-label', 'Avisos bloqueados en este navegador');
   } else {
     notificationBtn.textContent = 'Activar avisos';
     notificationBtn.setAttribute('aria-label', 'Activar avisos locales');
@@ -1952,10 +1974,6 @@ function renderProfileBar() {
   if (!profile) return;
   profileAvatar.textContent = profileInitial(profile.name);
   profileName.textContent = profile.name;
-  profileMenuBtn.setAttribute(
-    'aria-label',
-    `Perfil activo: ${profile.name}. Cambiar o gestionar perfiles`,
-  );
 }
 
 function renderProfileList() {
@@ -2190,9 +2208,10 @@ function renderShareDialogShare(profile, url) {
     </div>
     <p class="share-status" id="shareStatus" role="status" aria-live="polite"></p>
     <p class="share-note">
-      El enlace contiene una copia codificada de este plan y el nombre del perfil
-      (${escapeHtml(profile.name)}). No incluye tus otros perfiles ni datos de la cuenta.
-      Cualquiera que tenga el enlace puede importarlo.
+      El enlace contiene una copia de este plan y el nombre del perfil
+      (${escapeHtml(profile.name)}), comprimidos y codificados pero no cifrados.
+      No incluye tus otros perfiles ni datos de la cuenta.
+      Cualquiera que tenga el enlace puede leerlo e importarlo.
     </p>`;
 }
 
@@ -2370,8 +2389,14 @@ function exportProfileBackup() {
   showToast('Copia de seguridad exportada');
 }
 
+const MAX_BACKUP_BYTES = 1024 * 1024;
+
 async function handleImportBackupFile(file) {
   if (!file) return;
+  if (file.size > MAX_BACKUP_BYTES) {
+    showToast('El archivo de copia de seguridad es demasiado grande (máximo 1 MB)');
+    return;
+  }
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
@@ -2428,10 +2453,14 @@ async function handleSharedHash() {
     pendingSharedPlan = shared;
     renderShareDialogImport(shared);
     if (!shareDialog.open) shareDialog.showModal();
-  } catch {
+  } catch (error) {
     if (requestId !== sharedHashRequestId) return;
     clearShareHash();
-    showToast('El enlace del plan no es válido o está incompleto');
+    showToast(
+      error instanceof SharePayloadTooLargeError
+        ? error.message
+        : 'El enlace del plan no es válido o está incompleto',
+    );
   }
 }
 
@@ -2541,11 +2570,13 @@ function startBlockDrag(event, block, blockEl) {
       block.end !== finalTarget.end ||
       (isDatedExam && block.date !== finalTarget.dateISO);
     if (!changed) return;
+    const before = { ...block };
     block.day = finalTarget.day;
     block.start = finalTarget.start;
     block.end = finalTarget.end;
     if (isDatedExam) block.date = finalTarget.dateISO;
     if (block.seriesId) block.seriesId = '';
+    state.skippedPlanSessions = pruneSkippedPlanSessions(state.skippedPlanSessions, before, block);
     persist();
     renderLive();
     showToast('Bloque movido');
@@ -2720,6 +2751,7 @@ function duplicateBlockToNextDay(block) {
 
 function moveBlockToDay(block, dayNumber) {
   if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 7) return;
+  const before = { ...block };
   if (block.type === 'examen' && isValidDateISO(block.date)) {
     const examDate = parseLocalDate(block.date);
     const monday = startOfWeekDate(examDate);
@@ -2727,6 +2759,7 @@ function moveBlockToDay(block, dayNumber) {
   }
   block.day = dayNumber;
   if (block.seriesId) block.seriesId = '';
+  state.skippedPlanSessions = pruneSkippedPlanSessions(state.skippedPlanSessions, before, block);
   persist();
   mobileSelectedDay = dayNumber;
   renderLive();
@@ -2925,6 +2958,35 @@ calendar.addEventListener('click', (event) => {
   });
 });
 
+// Arrow/Home/End target of the WAI-ARIA tabs pattern, or -1 for other keys.
+function tabIndexForKey(key, index, count) {
+  if (key === 'ArrowRight') return (index + 1) % count;
+  if (key === 'ArrowLeft') return (index - 1 + count) % count;
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  return -1;
+}
+
+calendar.addEventListener('keydown', (event) => {
+  const tab = event.target.closest('.mobile-day-tab');
+  if (!tab) return;
+  const tabs = [...calendar.querySelectorAll('.mobile-day-tab')];
+  const next = tabIndexForKey(event.key, tabs.indexOf(tab), tabs.length);
+  if (next === -1) return;
+  event.preventDefault();
+  mobileSelectedDay = weekdayFromISO(tabs[next].dataset.mobileDate);
+  renderLive();
+});
+
+const viewTabs = [viewWeekBtn, viewMonthsBtn];
+viewWeekBtn.parentElement.addEventListener('keydown', (event) => {
+  const next = tabIndexForKey(event.key, viewTabs.indexOf(event.target), viewTabs.length);
+  if (next === -1) return;
+  event.preventDefault();
+  setViewMode(next === 0 ? 'week' : 'twoMonths');
+  viewTabs[next].focus();
+});
+
 viewWeekBtn.addEventListener('click', () => setViewMode('week'));
 viewMonthsBtn.addEventListener('click', () => setViewMode('twoMonths'));
 
@@ -2959,7 +3021,7 @@ autoEnabled.addEventListener('change', () => {
 });
 
 autoSubject.addEventListener('input', () => {
-  state.autoStudy.subject = autoSubject.value.slice(0, 40);
+  state.autoStudy.subject = autoSubject.value.trim().slice(0, 40);
   persist();
   renderAutoNote();
   scheduleLiveRender(160);
@@ -3177,6 +3239,7 @@ resetBtn.addEventListener('click', () => {
   if (!confirmed) return;
   state = normalizeState(clone(DEFAULT_STATE));
   resetPlannerViewToToday();
+  resetFilters();
   persist();
   renderAutoControls();
   renderLive();
@@ -3298,6 +3361,11 @@ blockForm.addEventListener('submit', (event) => {
   }
 
   const savedBlock = result.block;
+  state.skippedPlanSessions = pruneSkippedPlanSessions(
+    state.skippedPlanSessions,
+    originalBlock,
+    savedBlock,
+  );
 
   if (applyToSeries) {
     const seriesId = editingSeriesInfo.seriesId;
@@ -3397,6 +3465,10 @@ deleteBlockBtn.addEventListener('click', () => {
     showToast(`Evento eliminado (${count} ${count === 1 ? 'día' : 'días'})`);
     return;
   }
+  state.skippedPlanSessions = pruneSkippedPlanSessions(
+    state.skippedPlanSessions,
+    state.blocks.find((block) => block.id === editingId),
+  );
   state.blocks = state.blocks.filter((block) => block.id !== editingId);
   persist();
   closeBlockDialog();
@@ -3453,6 +3525,7 @@ blockActionsContent.addEventListener('click', (event) => {
     blockActionsDialog.close();
     const confirmed = window.confirm(`¿Eliminar el bloque «${block.title}»?`);
     if (!confirmed) return;
+    state.skippedPlanSessions = pruneSkippedPlanSessions(state.skippedPlanSessions, block);
     state.blocks = state.blocks.filter((item) => item.id !== block.id);
     persist();
     renderLive();
@@ -3470,6 +3543,8 @@ blockActionsDialog.addEventListener('close', () => {
 });
 
 blockDialog.addEventListener('close', () => {
+  // The close event is queued: skip it if the dialog was already reopened.
+  if (blockDialog.open) return;
   editingId = null;
   editingSeriesInfo = null;
   editingBlockOriginal = null;
