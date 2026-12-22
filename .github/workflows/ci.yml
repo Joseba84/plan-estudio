@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, plan-estudio-semanal]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - run: npm run test:e2e
+
+  verify-pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar que GitHub Pages responde
+        run: |
+          for i in $(seq 1 24); do
+            code=$(curl -s -o /tmp/pages.html -w "%{http_code}" https://joseba84.github.io/plan-estudio/)
+            if [ "$code" = "200" ] && grep -q "Plan de Estudio" /tmp/pages.html && grep -q "manifest.webmanifest" /tmp/pages.html; then
+              echo "GitHub Pages OK"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "GitHub Pages no respondió correctamente"
+          exit 1

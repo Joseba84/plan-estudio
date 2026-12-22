@@ -11,12 +11,19 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Varios días a la vez:** al programar una clase, actividad o estudio puedes marcar **varios días** en el formulario y el bloque se crea en todos ellos. Al editar un bloque existente se actualiza su día y, si marcas días adicionales, se añaden copias en esos días. Los exámenes siguen usando una fecha concreta.
 - **Reserva automática de huecos libres:** elige materia (por ejemplo, Física), días y franja horaria. La app rellena con «Estudiar Física» los huecos libres de al menos 45 minutos, teniendo en cuenta todas las clases, exámenes y actividades (incluidos entrenamientos). Si un día tienes clase particular o entrenamiento, ese hueco no se reserva.
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
-- **Plan de estudio por examen:** calcula cuánto tiempo libre tienes antes del examen (franjas de 09:00 a 21:00) y reparte sesiones de 30–60 minutos en esos huecos, evitando clases, actividades, reservas automáticas y otros exámenes. Te dice cuántas horas objetivo hay, cuántas caben, cuándo estudiar y si falta tiempo; las sesiones sugeridas aparecen también en el calendario semanal y en la vista de dos meses.
-- **Persistencia por usuario (perfiles locales):** cada perfil guarda su propio plan, exámenes y ajustes en `localStorage`. Puedes crear, cambiar y eliminar perfiles desde la cabecera; los datos de cada perfil quedan separados en este navegador y siguen ahí al recargar o cerrar la página.
+- **Plan de estudio por examen inteligente:** calcula cuánto tiempo libre tienes antes del examen y reparte sesiones de 30–60 minutos evitando clases, actividades, reservas automáticas y otros exámenes. Puedes configurar **horas objetivo, franja horaria, límite diario** (2 h por defecto) y la app reserva una **sesión final de repaso** con las sesiones de estudio espaciadas. Por defecto usa la franja 09:00–20:00 para evitar horas muy tardías. Las sesiones sugeridas aparecen en el calendario semanal y en la vista de dos meses.
+- **Recordatorios locales:** cada bloque puede tener un aviso (5, 10, 15, 30 min, 1 h o 1 día antes). Se activan desde el pie de página o al guardar un bloque con recordatorio y usan notificaciones locales de la PWA mientras la app esté abierta o instalada; no hay servidor push.
+- **Copia de seguridad JSON:** desde Perfiles puedes exportar el perfil activo a un archivo `.json` e importarlo después como perfil nuevo o sustituyendo el actual.
+- **Eventos multidía en conjunto:** los bloques creados en varios días comparten un grupo; al editar uno aparece la opción de aplicar cambios o eliminar todos los días del evento.
+- **Buscador, filtros y materias:** busca por texto, filtra por tipo o materia y personaliza **color y etiqueta por materia**.
+- **Arrastrar, redimensionar y acciones rápidas:** en escritorio puedes arrastrar bloques entre días/horas y redimensionarlos desde su borde inferior; en móvil, una pulsación larga abre acciones para editar, duplicar, mover de día o eliminar.
+- **Onboarding, plantillas y guía rápida:** los perfiles vacíos muestran un panel con plantillas (Universidad, Oposiciones, Entrenamiento) y una guía rápida en el pie.
+- **Tema oscuro y accesibilidad:** conmutador de tema claro/oscuro persistente, soporte de `prefers-color-scheme`, foco visible, etiquetas ARIA y modo de alto contraste.
+- **Persistencia por usuario (perfiles locales):** cada perfil guarda su propio plan, exámenes, estilos de materias y ajustes en `localStorage`. Puedes crear, cambiar y eliminar perfiles desde la cabecera; los datos de cada perfil quedan separados en este navegador y siguen ahí al recargar o cerrar la página.
 - **Compartir plan:** botón «Compartir plan» junto al perfil activo. Genera un enlace autocontenido (el plan viaja comprimido en el hash de la URL, sin backend) que se puede copiar o enviar con la hoja nativa de compartir del móvil. Quien lo abre puede importarlo como **perfil nuevo** o **sustituir su plan actual**.
 - **Instalable como app (PWA) en Android e iOS:** incluye `manifest.webmanifest`, iconos, service worker y una sección **«Descargar app»** en la propia web. En Android se instala desde Chrome; en iPhone/iPad desde Safari con «Compartir → Añadir a pantalla de inicio». Funciona sin conexión y se actualiza automáticamente. No requiere tiendas ni genera APK/IPA.
 - **Diseño mobile first**: en móvil la vista semanal usa un selector de días y una agenda vertical táctil (sin scroll horizontal), los botones y formularios están adaptados al tacto y la vista de dos meses usa indicadores compactos. En pantallas grandes se muestra la cuadrícula semanal completa. Incluye impresión del horario y opción de restablecer el plan de ejemplo.
-- **Sin dependencias ni build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages.
+- **Sin build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages; pruebas E2E con Playwright y CI en GitHub Actions.
 
 ## Ejemplo inicial
 
@@ -33,7 +40,7 @@ Los **perfiles nuevos** se crean vacíos: sin bloques de ejemplo y con la reserv
 
 1. Se toman los días desde hoy hasta el día anterior al examen.
 2. Se descuentan las clases, actividades, exámenes, reservas automáticas y sesiones ya asignadas a otros exámenes.
-3. Se usan las franjas libres entre las 09:00 y las 21:00, con sesiones de 30 a 60 minutos repartidas entre los días disponibles.
+3. Se usan las franjas libres dentro de la ventana configurada (por defecto 09:00–20:00), con sesiones de 30 a 60 minutos repartidas entre los días disponibles, límite diario configurable (2 h por defecto) y sesión final de repaso.
 4. Si no indicas horas objetivo, se estiman automáticamente: `mínimo 2 h`, `0,75 h por día restante`, `máximo 8 h`. Puedes fijar otro valor en el formulario del examen.
 5. Si hay menos huecos que horas objetivo, el plan muestra solo lo que cabe e indica cuánto falta.
 
@@ -50,23 +57,39 @@ python3 -m http.server 4173
 
 ## Pruebas
 
-Las pruebas de la lógica (reserva de huecos, validación, estadísticas, exámenes, plan de estudio, fechas y normalización de datos) usan el runner de Node:
+Las pruebas unitarias de la lógica usan el runner de Node:
 
 ```bash
 npm test
 ```
 
+Las pruebas E2E (escritorio, móvil, PWA, recordatorios, backups, filtros, drag & resize y compartir) usan Playwright:
+
+```bash
+npm install
+npx playwright install chromium
+npm run test:e2e
+# También contra la web publicada:
+BASE_URL=https://joseba84.github.io/plan-estudio/ npm run test:e2e
+```
+
+El workflow `.github/workflows/ci.yml` ejecuta unitarias + E2E en cada push y, en `main`, verifica que GitHub Pages responde correctamente.
+
 ## Estructura
 
 ```text
 index.html          Estructura de la interfaz
-styles.css          Estilos y adaptación responsive mobile first
-app.js              Renderizado, interacción, diálogo, persistencia e instalación PWA
-logic.js            Lógica pura: validación, huecos, reservas, plan de exámenes y fechas
+styles.css          Estilos mobile first, tema oscuro y componentes
+app.js              Renderizado, interacción, diálogos, PWA y recordatorios
+logic.js            Lógica pura: validación, huecos, reservas, plan de exámenes, fechas y reminders
+storage.js          Perfiles locales, esquema v2 y migraciones de localStorage
+sharing.js          Codificación/decodificación de enlaces para compartir planes
 manifest.webmanifest Configuración de la app instalable
-sw.js               Service worker (caché offline y actualización)
+sw.js               Service worker (caché offline, actualización y notificaciones)
 icons/              Iconos de la app (Android, iOS y maskable)
-tests/              Pruebas unitarias con node:test y flujo E2E
+playwright.config.js Configuración de pruebas E2E
+tests/              Unitarias (node:test) + E2E (Playwright)
+.github/workflows/  CI: pruebas y verificación de GitHub Pages
 ```
 
 ## Instalar como app (Android e iOS)
@@ -95,7 +118,8 @@ La app usa **perfiles locales** para que la persistencia sea por usuario dentro 
 
 - `plan-estudio-profiles-v1`: lista de perfiles (id, nombre y fecha de creación).
 - `plan-estudio-active-profile-v1`: perfil activo.
-- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto.
+- `plan-estudio-data-v1:<idPerfil>`: bloques y ajustes de cada perfil, aislados del resto, con `schemaVersion` actual (v2) y migración automática desde datos v1.
+- `plan-estudio-theme-v1`: preferencia de tema claro/oscuro.
 - **Migración automática:** si existía el plan antiguo en `plan-estudio-v1`, al actualizar se copia al perfil «Mi plan» y se elimina la clave antigua.
 - El botón «Restablecer plan de ejemplo» solo afecta al perfil activo. Eliminar un perfil borra sus datos de este navegador.
 - Los perfiles son locales: **no sincronizan entre dispositivos** y **no son un sistema de seguridad con contraseña**. Los datos no se envían a ningún servidor.

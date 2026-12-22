@@ -15,8 +15,10 @@ export const BLOCK_TYPES = {
   estudio: { label: 'Estudio', plural: 'estudio' },
 };
 
+export const SCHEMA_VERSION = 2;
 export const MIN_AUTO_MINUTES = 45;
 export const MIN_BLOCK_MINUTES = 15;
+export const DEFAULT_MAX_DAILY_MINUTES = 120;
 
 export const DEFAULT_AUTO = {
   enabled: true,
@@ -27,11 +29,14 @@ export const DEFAULT_AUTO = {
 };
 
 export const EMPTY_STATE = {
+  schemaVersion: SCHEMA_VERSION,
   blocks: [],
   autoStudy: { ...DEFAULT_AUTO, enabled: false, days: [...DEFAULT_AUTO.days] },
+  subjectStyles: {},
 };
 
 export const DEFAULT_STATE = {
+  schemaVersion: SCHEMA_VERSION,
   blocks: [
     {
       id: 'seed-clase-particular',
@@ -45,16 +50,22 @@ export const DEFAULT_STATE = {
       notes: '',
       date: '',
       studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
     },
   ],
   autoStudy: { ...DEFAULT_AUTO, days: [...DEFAULT_AUTO.days] },
+  subjectStyles: {},
 };
 
 export const PLAN_WINDOW = {
   start: '09:00',
-  end: '21:00',
+  end: '20:00',
   startMinutes: 9 * 60,
-  endMinutes: 21 * 60,
+  endMinutes: 20 * 60,
 };
 
 export function clone(value) {
@@ -113,12 +124,13 @@ export function blocksOverlap(a, b) {
 
 function normalizeBlockInput(input) {
   const type = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, input?.type) ? input.type : 'estudio';
-  const rawHours = input?.studyHours;
-  const hasHours =
-    type === 'examen' &&
-    rawHours !== null &&
-    rawHours !== undefined &&
-    !(typeof rawHours === 'string' && rawHours.trim() === '');
+  const isExam = type === 'examen';
+  const optionalNumber = (value) =>
+    value === null ||
+    value === undefined ||
+    (typeof value === 'string' && value.trim() === '')
+      ? null
+      : Number(value);
   return {
     title: String(input?.title ?? '').trim(),
     type,
@@ -128,8 +140,13 @@ function normalizeBlockInput(input) {
     end: String(input?.end ?? ''),
     location: String(input?.location ?? '').trim(),
     notes: String(input?.notes ?? '').trim(),
-    date: type === 'examen' ? String(input?.date ?? '').trim() : '',
-    studyHours: hasHours ? Number(rawHours) : null,
+    date: isExam ? String(input?.date ?? '').trim() : '',
+    studyHours: isExam ? optionalNumber(input?.studyHours) : null,
+    seriesId: typeof input?.seriesId === 'string' ? input.seriesId.trim().slice(0, 100) : '',
+    reminderMinutes: optionalNumber(input?.reminderMinutes),
+    studyWindowStart: isExam ? String(input?.studyWindowStart ?? '').trim() : '',
+    studyWindowEnd: isExam ? String(input?.studyWindowEnd ?? '').trim() : '',
+    maxDailyMinutes: isExam ? optionalNumber(input?.maxDailyMinutes) : null,
   };
 }
 
@@ -172,6 +189,56 @@ export function validateBlock(input) {
       ok: false,
       field: 'studyHours',
       error: 'Las horas de estudio deben estar entre 0,5 y 40.',
+    };
+  }
+  if (
+    block.reminderMinutes !== null &&
+    (!Number.isFinite(block.reminderMinutes) ||
+      !Number.isInteger(block.reminderMinutes) ||
+      block.reminderMinutes < 1 ||
+      block.reminderMinutes > 10080)
+  ) {
+    return {
+      ok: false,
+      field: 'reminderMinutes',
+      error: 'El recordatorio debe estar entre 1 minuto y 7 días.',
+    };
+  }
+  if (block.studyWindowStart && !isTime(block.studyWindowStart)) {
+    return {
+      ok: false,
+      field: 'studyWindowStart',
+      error: 'La hora de inicio de la franja de estudio no es válida.',
+    };
+  }
+  if (block.studyWindowEnd && !isTime(block.studyWindowEnd)) {
+    return {
+      ok: false,
+      field: 'studyWindowEnd',
+      error: 'La hora de fin de la franja de estudio no es válida.',
+    };
+  }
+  if (
+    block.studyWindowStart &&
+    block.studyWindowEnd &&
+    toMinutes(block.studyWindowEnd) <= toMinutes(block.studyWindowStart)
+  ) {
+    return {
+      ok: false,
+      field: 'studyWindowEnd',
+      error: 'La hora de fin de la franja debe ser posterior a la de inicio.',
+    };
+  }
+  if (
+    block.maxDailyMinutes !== null &&
+    (!Number.isFinite(block.maxDailyMinutes) ||
+      block.maxDailyMinutes < 30 ||
+      block.maxDailyMinutes > 720)
+  ) {
+    return {
+      ok: false,
+      field: 'maxDailyMinutes',
+      error: 'El límite diario debe estar entre 30 min y 12 h.',
     };
   }
   return { ok: true, block };
@@ -299,7 +366,30 @@ export function normalizeState(raw) {
       : [...DEFAULT_AUTO.days],
   };
 
-  return { blocks, autoStudy };
+  const rawSubjectStyles =
+    raw.subjectStyles && typeof raw.subjectStyles === 'object'
+      ? raw.subjectStyles
+      : {};
+  const subjectStyles = {};
+  for (const [rawSubject, rawStyle] of Object.entries(rawSubjectStyles)) {
+    const subject = String(rawSubject ?? '').trim().slice(0, 40);
+    if (!subject || !rawStyle || typeof rawStyle !== 'object') continue;
+    const color =
+      typeof rawStyle.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawStyle.color)
+        ? rawStyle.color.toLowerCase()
+        : '';
+    const tag = typeof rawStyle.tag === 'string' ? rawStyle.tag.trim().slice(0, 16) : '';
+    if (color || tag) subjectStyles[subject] = { color, tag };
+  }
+
+  // Esquema actual (v2): añade seriesId, recordatorios, franja de examen,
+  // límite diario y estilos de materias. Los datos v1 se normalizan aquí.
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    blocks,
+    autoStudy,
+    subjectStyles,
+  };
 }
 
 export function autoStudyTitle(subject) {
@@ -576,6 +666,16 @@ export function examStudyTitle(exam) {
   return cleanTitle ? `Estudiar ${cleanTitle}` : 'Estudiar para el examen';
 }
 
+export function examReviewTitle(exam) {
+  const subject = String(exam?.subject ?? '').trim();
+  if (subject) return `Repaso final · ${subject}`;
+  const cleanTitle = String(exam?.title ?? '')
+    .replace(/^examen\s+(de\s+|del\s+)?/i, '')
+    .replace(/^examen\s*:\s*/i, '')
+    .trim();
+  return cleanTitle ? `Repaso final · ${cleanTitle}` : 'Repaso final del examen';
+}
+
 function ceilToStep(minutes, step) {
   return Math.ceil(minutes / step) * step;
 }
@@ -590,10 +690,77 @@ function usableMinutes([start, end]) {
   return Math.max(0, alignedEnd - alignedStart);
 }
 
+function placeStudySession({
+  dayData,
+  dayIndex,
+  desired,
+  maxDailyMinutes,
+  allocatedMinutes,
+  remainingIntervals,
+  sessions,
+  title,
+  kind,
+  examId,
+  subject,
+}) {
+  const remainingCap = maxDailyMinutes - allocatedMinutes[dayIndex];
+  if (remainingCap < 30) return 0;
+  const intervals = remainingIntervals[dayIndex];
+  let best = null;
+
+  for (let intervalIndex = 0; intervalIndex < intervals.length; intervalIndex += 1) {
+    const [a, b] = intervals[intervalIndex];
+    const alignedStart = ceilToStep(a, 15);
+    const alignedEnd = floorToStep(b, 15);
+    const capacity = alignedEnd - alignedStart;
+    if (capacity < 30) continue;
+
+    const duration = Math.min(
+      desired,
+      remainingCap,
+      floorToStep(capacity, 15),
+    );
+    if (duration < 30) continue;
+    if (!best || duration > best.duration) {
+      best = { intervalIndex, a, b, alignedStart, duration };
+    }
+    if (duration === desired) break;
+  }
+
+  if (!best) return 0;
+
+  const { intervalIndex, a, b, alignedStart, duration } = best;
+  const end = alignedStart + duration;
+  sessions.push({
+    date: dayData[dayIndex].date,
+    day: weekdayFromISO(dayData[dayIndex].date),
+    start: fromMinutes(alignedStart),
+    end: fromMinutes(end),
+    minutes: duration,
+    title,
+    kind,
+    examId,
+    subject,
+  });
+
+  const updatedIntervals = [];
+  intervals.forEach((interval, index) => {
+    if (index !== intervalIndex) {
+      updatedIntervals.push(interval);
+      return;
+    }
+    if (a < alignedStart) updatedIntervals.push([a, alignedStart]);
+    if (end < b) updatedIntervals.push([end, b]);
+  });
+  remainingIntervals[dayIndex] = updatedIntervals;
+  allocatedMinutes[dayIndex] += duration;
+  return duration;
+}
+
 /**
- * Builds study plans for all exams. Sessions are placed into free slots
- * (respecting classes, activities, automatic study and other exams) before
- * each exam date. Earlier exams get priority for shared free time.
+ * Builds study plans for all exams. Sessions are spread across free slots
+ * before each exam respecting classes, activities, automatic study and other
+ * exams, a per-exam time window, a daily limit and a final review session.
  */
 export function buildStudyPlans(state, now = new Date()) {
   const exams = getExams(state);
@@ -603,6 +770,23 @@ export function buildStudyPlans(state, now = new Date()) {
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
   for (const exam of exams) {
+    const windowStartMinutes = isTime(exam.studyWindowStart)
+      ? toMinutes(exam.studyWindowStart)
+      : PLAN_WINDOW.startMinutes;
+    const windowEndMinutes = isTime(exam.studyWindowEnd)
+      ? toMinutes(exam.studyWindowEnd)
+      : PLAN_WINDOW.endMinutes;
+    const validWindow =
+      Number.isFinite(windowStartMinutes) &&
+      Number.isFinite(windowEndMinutes) &&
+      windowEndMinutes > windowStartMinutes;
+    const planStartMinutes = validWindow ? windowStartMinutes : PLAN_WINDOW.startMinutes;
+    const planEndMinutes = validWindow ? windowEndMinutes : PLAN_WINDOW.endMinutes;
+    const maxDailyMinutes =
+      Number.isFinite(exam.maxDailyMinutes) && exam.maxDailyMinutes >= 30
+        ? Math.min(720, exam.maxDailyMinutes)
+        : DEFAULT_MAX_DAILY_MINUTES;
+
     const base = {
       examId: exam.id,
       examTitle: exam.title,
@@ -610,6 +794,9 @@ export function buildStudyPlans(state, now = new Date()) {
       examDate: exam.date || '',
       examStart: exam.start,
       examEnd: exam.end,
+      windowStart: fromMinutes(planStartMinutes),
+      windowEnd: fromMinutes(planEndMinutes),
+      maxDailyMinutes,
       sessions: [],
       targetMinutes: 0,
       availableMinutes: 0,
@@ -660,20 +847,21 @@ export function buildStudyPlans(state, now = new Date()) {
         toMinutes(block.start),
         toMinutes(block.end),
       ]);
-      let dayStart = PLAN_WINDOW.startMinutes;
+      let dayStart = planStartMinutes;
       if (dateISO === todayISO) {
         dayStart = Math.max(dayStart, ceilToStep(nowMinutes, 15));
       }
       const intervals = freeIntervalsInWindow(
         dayStart,
-        PLAN_WINDOW.endMinutes,
+        planEndMinutes,
         busyIntervals,
       );
       return { date: dateISO, intervals };
     });
 
     const availableMinutes = dayData.reduce(
-      (sum, day) => sum + day.intervals.reduce((daySum, [a, b]) => daySum + (b - a), 0),
+      (sum, day) =>
+        sum + day.intervals.reduce((daySum, [a, b]) => daySum + (b - a), 0),
       0,
     );
 
@@ -688,6 +876,7 @@ export function buildStudyPlans(state, now = new Date()) {
     const remainingIntervals = dayData.map((day) =>
       day.intervals.map(([a, b]) => [a, b]),
     );
+    const allocatedMinutes = new Array(dayData.length).fill(0);
     const candidateIndices = [];
     dayData.forEach((day, index) => {
       if (day.intervals.some((interval) => usableMinutes(interval) >= 30)) {
@@ -696,81 +885,115 @@ export function buildStudyPlans(state, now = new Date()) {
     });
 
     const sessions = [];
-    const allocatedPerDay = new Array(dayData.length).fill(0);
-    const MAX_SESSIONS_PER_DAY = 3;
-    const estimatedSessions = Math.max(1, Math.ceil(targetMinutes / 60));
-    let remaining = targetMinutes;
+    const reviewMinutes =
+      targetMinutes >= 240 ? 60 : targetMinutes >= 90 ? 30 : 0;
+    let learningRemaining = Math.max(0, targetMinutes - reviewMinutes);
+    const initialLearningRemaining = learningRemaining;
+    const estimatedLearningSessions = Math.max(
+      1,
+      Math.ceil(initialLearningRemaining / 60),
+    );
+    const learningDayIndices =
+      candidateIndices.length > 1 && reviewMinutes > 0
+        ? candidateIndices.slice(0, -1)
+        : [...candidateIndices];
+    const studyTitle = examStudyTitle(exam);
+    const subject = exam.subject || '';
 
-    for (
-      let sessionIndex = 0;
-      sessionIndex < estimatedSessions && remaining >= 30;
-      sessionIndex += 1
+    let attempt = 0;
+    let safety = 0;
+    while (
+      learningRemaining >= 30 &&
+      learningDayIndices.length > 0 &&
+      safety < 200
     ) {
-      const candidateCount = candidateIndices.length;
-      if (candidateCount === 0) break;
-      const preferredPosition =
-        estimatedSessions === 1
-          ? candidateCount - 1
-          : Math.round(
-              (sessionIndex * (candidateCount - 1)) /
-                Math.max(1, estimatedSessions - 1),
+      safety += 1;
+      const count = learningDayIndices.length;
+      const preferred =
+        count === 1
+          ? 0
+          : Math.min(
+              count - 1,
+              Math.round(
+                (attempt * (count - 1)) /
+                  Math.max(1, estimatedLearningSessions - 1),
+              ),
             );
-
-      let placed = false;
-      for (let offset = 0; offset < candidateCount && !placed; offset += 1) {
-        const positions =
-          offset === 0 ? [preferredPosition] : [preferredPosition + offset, preferredPosition - offset];
-        for (const position of positions) {
-          if (position < 0 || position >= candidateCount) continue;
-          const dayIndex = candidateIndices[position];
-          if (allocatedPerDay[dayIndex] >= MAX_SESSIONS_PER_DAY) continue;
-          const intervals = remainingIntervals[dayIndex];
-
-          for (let intervalIndex = 0; intervalIndex < intervals.length; intervalIndex += 1) {
-            const [a, b] = intervals[intervalIndex];
-            const alignedStart = ceilToStep(a, 15);
-            const alignedEnd = floorToStep(b, 15);
-            const capacity = alignedEnd - alignedStart;
-            if (capacity < 30) continue;
-
-            const desired = Math.min(60, remaining);
-            const duration = Math.min(
-              desired,
-              floorToStep(capacity, 15),
-            );
-            if (duration < 30) continue;
-
-            const end = alignedStart + duration;
-            sessions.push({
-              date: dayData[dayIndex].date,
-              day: weekdayFromISO(dayData[dayIndex].date),
-              start: fromMinutes(alignedStart),
-              end: fromMinutes(end),
-              minutes: duration,
-              title: examStudyTitle(exam),
-              examId: exam.id,
-              subject: exam.subject || '',
-            });
-
-            const updatedIntervals = [];
-            intervals.forEach((interval, index) => {
-              if (index !== intervalIndex) {
-                updatedIntervals.push(interval);
-                return;
-              }
-              if (a < alignedStart) updatedIntervals.push([a, alignedStart]);
-              if (end < b) updatedIntervals.push([end, b]);
-            });
-            remainingIntervals[dayIndex] = updatedIntervals;
-            allocatedPerDay[dayIndex] += 1;
-            remaining -= duration;
-            placed = true;
-            break;
+      const order = [];
+      for (let offset = 0; offset < count; offset += 1) {
+        const candidates =
+          offset === 0 ? [preferred] : [preferred + offset, preferred - offset];
+        for (const position of candidates) {
+          if (position >= 0 && position < count && !order.includes(position)) {
+            order.push(position);
           }
-          if (placed) break;
         }
       }
+
+      const desired = Math.min(60, learningRemaining);
+      let placed = 0;
+      for (const position of order) {
+        placed = placeStudySession({
+          dayData,
+          dayIndex: learningDayIndices[position],
+          desired,
+          maxDailyMinutes,
+          allocatedMinutes,
+          remainingIntervals,
+          sessions,
+          title: studyTitle,
+          kind: 'learning',
+          examId: exam.id,
+          subject,
+        });
+        if (placed > 0) break;
+      }
+
+      if (!placed && learningDayIndices.length < candidateIndices.length) {
+        for (const dayIndex of candidateIndices) {
+          placed = placeStudySession({
+            dayData,
+            dayIndex,
+            desired,
+            maxDailyMinutes,
+            allocatedMinutes,
+            remainingIntervals,
+            sessions,
+            title: studyTitle,
+            kind: 'learning',
+            examId: exam.id,
+            subject,
+          });
+          if (placed > 0) break;
+        }
+      }
+
       if (!placed) break;
+      learningRemaining -= placed;
+      attempt += 1;
+    }
+
+    let reviewRemaining = reviewMinutes;
+    if (reviewRemaining >= 30) {
+      for (let position = candidateIndices.length - 1; position >= 0; position -= 1) {
+        const placed = placeStudySession({
+          dayData,
+          dayIndex: candidateIndices[position],
+          desired: Math.min(60, reviewRemaining),
+          maxDailyMinutes,
+          allocatedMinutes,
+          remainingIntervals,
+          sessions,
+          title: examReviewTitle(exam),
+          kind: 'review',
+          examId: exam.id,
+          subject,
+        });
+        if (placed > 0) {
+          reviewRemaining -= placed;
+          break;
+        }
+      }
     }
 
     sessions.sort(
@@ -803,105 +1026,62 @@ export function buildStudyPlans(state, now = new Date()) {
   return plans;
 }
 
-/* ---------- Compartir plan (enlace autocontenido) ---------- */
+export function getUpcomingReminders(state, now = new Date(), horizonDays = 21) {
+  const reminders = [];
+  const nowTime = now.getTime();
+  const maxTime = nowTime + horizonDays * 86400000;
 
-function bytesToBase64Url(bytes) {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
+  for (const block of state?.blocks || []) {
+    const reminderMinutes = Number(block.reminderMinutes);
+    if (!Number.isFinite(reminderMinutes) || reminderMinutes < 1) continue;
+    const startMinutes = toMinutes(block.start);
+    if (!Number.isFinite(startMinutes)) continue;
 
-function base64UrlToBytes(value) {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) {
-    throw new Error('Enlace de plan inválido');
-  }
-  const base64 =
-    value.replace(/-/g, '+').replace(/_/g, '/') +
-    '='.repeat((4 - (value.length % 4)) % 4);
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
-}
-
-async function deflateBytes(bytes) {
-  if (typeof CompressionStream !== 'function') return null;
-  const stream = new Blob([bytes])
-    .stream()
-    .pipeThrough(new CompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function inflateBytes(bytes) {
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('Este navegador no puede abrir planes comprimidos');
-  }
-  const stream = new Blob([bytes])
-    .stream()
-    .pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-export async function encodeSharePayload(profileName, planState) {
-  const normalized = normalizeState(planState);
-  const data = {
-    v: 1,
-    name: normalizeProfileNameForShare(profileName),
-    plan: normalized,
-  };
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
-  try {
-    const compressed = await deflateBytes(bytes);
-    if (compressed && compressed.length < bytes.length) {
-      return `z.${bytesToBase64Url(compressed)}`;
+    let eventDate = null;
+    const isDatedExam = block.type === 'examen' && isValidDateISO(block.date);
+    if (isDatedExam) {
+      eventDate = parseLocalDate(block.date);
+      if (!eventDate) continue;
+      eventDate.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
+      if (eventDate.getTime() <= nowTime) continue;
+    } else {
+      const weekday = Number(block.day);
+      if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) continue;
+      const nowDay = now.getDay() === 0 ? 7 : now.getDay();
+      const delta = (weekday - nowDay + 7) % 7;
+      eventDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      eventDate.setDate(eventDate.getDate() + delta);
+      eventDate.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
     }
-  } catch {
-    // Si el navegador no comprime, se usa el formato sin comprimir.
-  }
-  return `u.${bytesToBase64Url(bytes)}`;
-}
 
-function normalizeProfileNameForShare(value) {
-  return String(value ?? '').trim().replace(/\s+/g, ' ').slice(0, 24);
-}
+    let triggerAt = new Date(eventDate.getTime() - reminderMinutes * 60000);
+    if (!isDatedExam) {
+      while (eventDate.getTime() <= nowTime || triggerAt.getTime() <= nowTime) {
+        eventDate.setDate(eventDate.getDate() + 7);
+        triggerAt = new Date(eventDate.getTime() - reminderMinutes * 60000);
+      }
+    }
+    if (triggerAt.getTime() <= nowTime || triggerAt.getTime() > maxTime) continue;
 
-export async function decodeSharePayload(payload) {
-  if (typeof payload !== 'string' || payload.length === 0 || payload.length > 50000) {
-    throw new Error('Enlace de plan inválido');
-  }
-  const dotIndex = payload.indexOf('.');
-  if (dotIndex <= 0) throw new Error('Enlace de plan inválido');
-  const mode = payload.slice(0, dotIndex);
-  const encoded = payload.slice(dotIndex + 1);
-  if (!encoded) throw new Error('Enlace de plan inválido');
+    const typeLabel = BLOCK_TYPES[block.type]?.label || 'Bloque';
+    const whenLabel =
+      reminderMinutes === 1440
+        ? 'Es mañana'
+        : reminderMinutes === 60
+          ? 'Empieza en 1 h'
+          : `Empieza en ${formatDuration(reminderMinutes)}`;
+    const location = block.location ? ` · ${block.location}` : '';
 
-  let bytes = base64UrlToBytes(encoded);
-  if (mode === 'z') bytes = await inflateBytes(bytes);
-  else if (mode !== 'u') throw new Error('Formato de plan no soportado');
-
-  let parsed;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    throw new Error('Enlace de plan inválido');
-  }
-  if (
-    !parsed ||
-    parsed.v !== 1 ||
-    !parsed.plan ||
-    typeof parsed.plan !== 'object' ||
-    !Array.isArray(parsed.plan.blocks)
-  ) {
-    throw new Error('Enlace de plan inválido');
+    reminders.push({
+      key: `${block.id}@${eventDate.getTime()}`,
+      blockId: block.id,
+      title: `${typeLabel}: ${block.title}`,
+      body: `${whenLabel} · ${formatTimeRange(block.start, block.end)}${location}`,
+      triggerAt,
+      eventAt: eventDate,
+      reminderMinutes,
+    });
   }
 
-  return {
-    profileName: normalizeProfileNameForShare(parsed.name) || 'Plan compartido',
-    state: normalizeState(parsed.plan),
-  };
+  return reminders.sort((a, b) => a.triggerAt - b.triggerAt);
 }

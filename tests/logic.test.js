@@ -10,9 +10,7 @@ import {
   clone,
   countdownLabel,
   daysUntil,
-  decodeSharePayload,
   durationMinutes,
-  encodeSharePayload,
   estimateStudyHours,
   formatDuration,
   freeGapsForDay,
@@ -22,6 +20,7 @@ import {
   getCalendarRange,
   getExams,
   getMonthGridDates,
+  getUpcomingReminders,
   getRecurringBlocks,
   getWeekDateISOs,
   getWeekStats,
@@ -33,6 +32,7 @@ import {
   validateBlock,
   weekdayFromISO,
 } from '../logic.js';
+import { decodeSharePayload, encodeSharePayload } from '../sharing.js';
 
 function baseState(overrides = {}) {
   return {
@@ -86,7 +86,48 @@ test('validateBlock accepts a valid block and normalizes fields', () => {
     notes: 'Traer ejercicios',
     date: '',
     studyHours: null,
+    seriesId: '',
+    reminderMinutes: null,
+    studyWindowStart: '',
+    studyWindowEnd: '',
+    maxDailyMinutes: null,
   });
+});
+
+test('validateBlock normalizes exam planning, reminder and series fields', () => {
+  const result = validateBlock({
+    title: 'Examen de Física',
+    type: 'examen',
+    subject: 'Física',
+    day: 3,
+    start: '09:00',
+    end: '10:30',
+    date: '2027-01-15',
+    studyHours: '4',
+    seriesId: ' serie-1 ',
+    reminderMinutes: '30',
+    studyWindowStart: '17:00',
+    studyWindowEnd: '19:30',
+    maxDailyMinutes: '90',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.block.seriesId, 'serie-1');
+  assert.equal(result.block.reminderMinutes, 30);
+  assert.equal(result.block.studyWindowStart, '17:00');
+  assert.equal(result.block.studyWindowEnd, '19:30');
+  assert.equal(result.block.maxDailyMinutes, 90);
+  assert.equal(
+    validateBlock({ title: 'X', type: 'clase', day: 1, start: '09:00', end: '10:00', reminderMinutes: 0 }).field,
+    'reminderMinutes',
+  );
+  assert.equal(
+    validateBlock({ title: 'Examen', type: 'examen', day: 1, start: '09:00', end: '10:00', date: '2027-01-15', studyWindowStart: '18:00', studyWindowEnd: '17:00' }).field,
+    'studyWindowEnd',
+  );
+  assert.equal(
+    validateBlock({ title: 'Examen', type: 'examen', day: 1, start: '09:00', end: '10:00', date: '2027-01-15', maxDailyMinutes: 10 }).field,
+    'maxDailyMinutes',
+  );
 });
 
 test('validateBlock rejects invalid input', () => {
@@ -430,13 +471,19 @@ test('buildStudyPlans schedules study sessions in free slots before an exam', ()
   assert.equal(plan.sessions.length, 4);
   assert.deepEqual(
     plan.sessions.map((session) => session.date),
-    ['2026-12-22', '2026-12-23', '2026-12-25', '2026-12-26'],
+    ['2026-12-22', '2026-12-24', '2026-12-25', '2026-12-26'],
   );
   assert.equal(plan.sessions[0].start, '10:00');
   assert.equal(plan.sessions[1].start, '09:00');
+  assert.equal(plan.sessions.at(-1).kind, 'review');
+  assert.equal(plan.sessions.at(-1).title, 'Repaso final · Física');
 
   for (const session of plan.sessions) {
-    assert.equal(session.title, 'Estudiar Física');
+    if (session.kind === 'review') {
+      assert.equal(session.title, 'Repaso final · Física');
+    } else {
+      assert.equal(session.title, 'Estudiar Física');
+    }
     assert.equal(session.minutes, 60);
     assert.ok(session.date < '2026-12-27');
     assert.ok(toMinutesSafe(session.start) < toMinutesSafe(session.end));
@@ -489,6 +536,49 @@ test('buildStudyPlans respects a manual study-hours target', () => {
     ],
   );
   assert.equal(plan.sessions[0].title, 'Estudiar Química');
+  assert.equal(plan.sessions[1].title, 'Repaso final · Química');
+});
+
+test('buildStudyPlans respects custom exam window and daily minute limit', () => {
+  const state = baseState({
+    blocks: [
+      {
+        id: 'examen-config',
+        title: 'Examen de Filosofía',
+        type: 'examen',
+        subject: 'Filosofía',
+        day: 5,
+        start: '09:00',
+        end: '10:30',
+        date: '2026-12-26',
+        location: '',
+        notes: '',
+        studyHours: 4,
+        studyWindowStart: '16:00',
+        studyWindowEnd: '19:00',
+        maxDailyMinutes: 60,
+      },
+    ],
+    autoStudy: { enabled: false },
+  });
+  const plan = buildStudyPlans(state, new Date(2026, 11, 22, 10, 0))[0];
+  assert.equal(plan.windowStart, '16:00');
+  assert.equal(plan.windowEnd, '19:00');
+  assert.equal(plan.maxDailyMinutes, 60);
+  assert.equal(plan.status, 'full');
+  assert.equal(plan.scheduledMinutes, 240);
+  // Con límite de 60 min/día se necesitan al menos 4 días distintos.
+  const byDate = new Map();
+  for (const session of plan.sessions) {
+    byDate.set(session.date, (byDate.get(session.date) || 0) + session.minutes);
+  }
+  assert.equal(byDate.size >= 4, true);
+  for (const [date, minutes] of byDate) {
+    assert.equal(minutes <= 60, true, `${date} supera el límite diario`);
+  }
+  for (const session of plan.sessions) {
+    assert.ok(session.start >= '16:00' && session.end <= '19:00');
+  }
 });
 
 test('buildStudyPlans reports partial plans when free time is scarce', () => {
@@ -509,7 +599,7 @@ test('buildStudyPlans reports partial plans when free time is scarce', () => {
       },
     ],
   });
-  const plan = buildStudyPlans(state, new Date(2026, 11, 22, 20, 30))[0];
+  const plan = buildStudyPlans(state, new Date(2026, 11, 22, 19, 30))[0];
   assert.equal(plan.automaticTarget, true);
   assert.equal(plan.targetMinutes, 120); // 1 día => 2 h
   assert.equal(plan.availableMinutes, 30);
@@ -518,7 +608,7 @@ test('buildStudyPlans reports partial plans when free time is scarce', () => {
   assert.equal(plan.status, 'partial');
   assert.deepEqual(
     plan.sessions.map((session) => [session.start, session.end]),
-    [['20:30', '21:00']],
+    [['19:30', '20:00']],
   );
 });
 
@@ -617,6 +707,79 @@ test('buildStudyPlans handles past, today, undated and multiple exams without ov
   assert.equal(estimateStudyHours(1), 2);
   assert.equal(estimateStudyHours(30), 8);
   assert.equal(PLAN_WINDOW.start, '09:00');
+});
+
+test('normalizeState migrates v1 data and preserves subject styles', () => {
+  const migrated = normalizeState({
+    blocks: [],
+    autoStudy: { enabled: false },
+    subjectStyles: {
+      Física: { color: '#3b6ea5', tag: 'Examen' },
+      '  ': { color: '#ffffff' },
+      Química: { color: 'no-es-color', tag: '  Lab  ' },
+      Historia: { color: '#112233', tag: '' },
+    },
+  });
+  assert.equal(migrated.schemaVersion, 2);
+  assert.deepEqual(migrated.subjectStyles, {
+    Física: { color: '#3b6ea5', tag: 'Examen' },
+    Química: { color: '', tag: 'Lab' },
+    Historia: { color: '#112233', tag: '' },
+  });
+});
+
+test('getUpcomingReminders calculates recurring, exam and daily reminders', () => {
+  const now = new Date(2026, 11, 22, 9, 0); // martes 22 dic 09:00
+  const state = baseState({
+    blocks: [
+      {
+        id: 'clase-recordatorio',
+        title: 'Clase de Física',
+        type: 'clase',
+        subject: 'Física',
+        day: 2, // mismo día, a las 10:00
+        start: '10:00',
+        end: '11:00',
+        location: 'Aula 2',
+        reminderMinutes: 15,
+      },
+      {
+        id: 'examen-recordatorio',
+        title: 'Examen de Historia',
+        type: 'examen',
+        subject: 'Historia',
+        day: 3,
+        start: '09:00',
+        end: '10:30',
+        date: '2026-12-24',
+        reminderMinutes: 1440,
+      },
+      {
+        id: 'sin-recordatorio',
+        title: 'Sin aviso',
+        type: 'estudio',
+        subject: '',
+        day: 4,
+        start: '12:00',
+        end: '13:00',
+        reminderMinutes: null,
+      },
+    ],
+  });
+  const reminders = getUpcomingReminders(state, now);
+  assert.equal(reminders.length, 2);
+  assert.equal(reminders[0].blockId, 'clase-recordatorio');
+  assert.equal(reminders[0].triggerAt.getTime(), new Date(2026, 11, 22, 9, 45).getTime());
+  assert.match(reminders[0].body, /Empieza en 15 min/);
+  assert.match(reminders[0].body, /Aula 2/);
+  assert.equal(reminders[1].blockId, 'examen-recordatorio');
+  assert.equal(reminders[1].triggerAt.getTime(), new Date(2026, 11, 23, 9, 0).getTime());
+  assert.match(reminders[1].body, /Es mañana/);
+
+  // Un aviso cuyo disparo ya pasó no se devuelve hasta la próxima semana.
+  const later = getUpcomingReminders(state, new Date(2026, 11, 22, 9, 50));
+  const laterClass = later.find((reminder) => reminder.blockId === 'clase-recordatorio');
+  assert.equal(laterClass.eventAt.getTime(), new Date(2026, 11, 29, 10, 0).getTime());
 });
 
 test('share payload round-trips a plan with profile name, accents and dates', async () => {

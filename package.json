@@ -3,8 +3,12 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Planificador semanal de estudio de lunes a viernes con bloques, exámenes y reserva automática de huecos libres.",
+  "description": "Planificador semanal de estudio de lunes a domingo con bloques, exámenes, plan de repaso, perfiles locales, PWA y compartir por enlace.",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }

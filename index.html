@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <a class="skip-link" href="#plannerTitle">Saltar al horario semanal</a>
     <svg class="svg-sprite" aria-hidden="true" width="0" height="0">
       <symbol id="i-plus" viewBox="0 0 24 24">
         <path d="M12 5v14M5 12h14" />
@@ -93,6 +94,17 @@
         <path d="m8 8 4-4 4 4" />
         <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
       </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24">
+        <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </symbol>
     </svg>
 
     <div class="app-shell">
@@ -109,6 +121,15 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon-only"
+            id="themeToggleBtn"
+            aria-label="Cambiar a tema oscuro"
+            title="Cambiar tema"
+          >
+            <svg class="icon" aria-hidden="true"><use id="themeIconUse" href="#i-moon"></use></svg>
+          </button>
           <button type="button" class="btn btn-ghost" id="printBtn">
             <svg class="icon" aria-hidden="true"><use href="#i-print"></use></svg>
             <span class="btn-label">Imprimir</span>
@@ -199,6 +220,57 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
               </button>
               <button type="button" class="btn-today" id="todayBtn">Hoy</button>
+            </div>
+          </div>
+
+          <div class="filter-bar" role="search" aria-label="Buscar y filtrar bloques">
+            <label class="filter-search">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+              <input
+                type="search"
+                id="searchInput"
+                placeholder="Buscar por título, materia, lugar…"
+                autocomplete="off"
+                aria-label="Buscar bloques"
+              />
+            </label>
+            <select id="filterType" class="filter-select" aria-label="Filtrar por tipo">
+              <option value="">Todos los tipos</option>
+              <option value="clase">Clase</option>
+              <option value="examen">Examen</option>
+              <option value="actividad">Actividad</option>
+              <option value="estudio">Estudio</option>
+              <option value="plan">Plan de examen</option>
+              <option value="auto">Reserva automática</option>
+            </select>
+            <select id="filterSubject" class="filter-select" aria-label="Filtrar por materia">
+              <option value="">Todas las materias</option>
+            </select>
+            <button
+              type="button"
+              class="filter-subjects-btn"
+              id="subjectsBtn"
+              title="Colores y etiquetas por materia"
+            >
+              <svg class="icon" aria-hidden="true"><use href="#i-flag"></use></svg>
+              Materias
+            </button>
+            <button type="button" class="filter-clear" id="clearFiltersBtn" hidden>
+              Limpiar
+            </button>
+          </div>
+
+          <div class="empty-onboarding" id="emptyOnboarding" hidden>
+            <div>
+              <p class="eyebrow">Empieza tu plan</p>
+              <h3>Tu plan está vacío</h3>
+              <p>Elige una plantilla para empezar o crea tu primer bloque desde cero.</p>
+            </div>
+            <div class="empty-onboarding-actions">
+              <button type="button" class="template-btn" data-template="universidad">Universidad</button>
+              <button type="button" class="template-btn" data-template="oposiciones">Oposiciones</button>
+              <button type="button" class="template-btn" data-template="entrenamiento">Entrenamiento</button>
+              <button type="button" class="btn btn-primary" id="emptyAddBtn">Añadir bloque</button>
             </div>
           </div>
 
@@ -351,6 +423,8 @@
         </p>
         <div class="footer-actions">
           <a class="link-btn footer-link" href="#descargar-app">Instalar app</a>
+          <button type="button" class="link-btn" id="notificationBtn">Activar avisos</button>
+          <button type="button" class="link-btn" id="guideBtn">Guía rápida</button>
           <button type="button" class="link-btn" id="resetBtn">Restablecer plan de ejemplo</button>
         </div>
       </footer>
@@ -504,6 +578,48 @@
                 placeholder="Automático"
               />
             </label>
+            <label class="field">
+              <span class="field-label">Estudiar desde <small>opcional</small></span>
+              <input type="time" id="fStudyWindowStart" name="studyWindowStart" step="900" />
+            </label>
+            <label class="field">
+              <span class="field-label">Estudiar hasta <small>opcional</small></span>
+              <input type="time" id="fStudyWindowEnd" name="studyWindowEnd" step="900" />
+            </label>
+            <label class="field span-2">
+              <span class="field-label">Límite diario de estudio <small>opcional</small></span>
+              <select id="fMaxDaily" name="maxDailyMinutes">
+                <option value="">2 h (recomendado)</option>
+                <option value="60">1 h</option>
+                <option value="90">1 h 30 min</option>
+                <option value="120">2 h</option>
+                <option value="180">3 h</option>
+                <option value="240">4 h</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field span-2">
+            <span class="field-label">Recordatorio <small>opcional</small></span>
+            <select id="fReminder" name="reminderMinutes">
+              <option value="">Sin recordatorio</option>
+              <option value="5">5 min antes</option>
+              <option value="10">10 min antes</option>
+              <option value="15">15 min antes</option>
+              <option value="30">30 min antes</option>
+              <option value="60">1 h antes</option>
+              <option value="1440">1 día antes</option>
+            </select>
+          </label>
+
+          <div class="series-options span-2" id="seriesOptions" hidden>
+            <label class="series-check">
+              <input type="checkbox" id="applySeriesCheckbox" />
+              <span>
+                <strong>Aplicar a todos los días del evento</strong>
+                <small id="seriesOptionsHint"></small>
+              </span>
+            </label>
           </div>
 
           <label class="field span-2">
@@ -568,6 +684,25 @@
           </label>
           <p class="form-error" id="profileError" role="alert" hidden></p>
         </form>
+        <div class="profile-backup">
+          <p class="field-label">Copia de seguridad del perfil</p>
+          <div class="profile-backup-actions">
+            <button type="button" class="btn btn-ghost" id="exportProfileBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+              Exportar JSON
+            </button>
+            <button type="button" class="btn btn-ghost" id="importProfileBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
+              Importar JSON
+            </button>
+            <input
+              type="file"
+              id="importProfileInput"
+              accept="application/json,.json"
+              hidden
+            />
+          </div>
+        </div>
         <p class="profile-note-dialog">
           Los perfiles son locales: no sincronizan entre dispositivos ni protegen los datos con
           contraseña.
@@ -592,6 +727,57 @@
           </button>
         </div>
         <div id="shareDialogContent"></div>
+      </div>
+    </dialog>
+
+    <dialog class="modal subjects-modal" id="subjectsDialog" aria-labelledby="subjectsDialogTitle">
+      <div class="subjects-modal-body">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">Colores y etiquetas</p>
+            <h2 id="subjectsDialogTitle">Materias</h2>
+          </div>
+          <button
+            type="button"
+            class="icon-btn"
+            id="closeSubjectsDialog"
+            aria-label="Cerrar materias"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+        <p class="profile-intro">
+          Personaliza el color y la etiqueta de cada materia. Se aplicarán a sus bloques,
+          exámenes y sesiones de estudio.
+        </p>
+        <ul class="subjects-list" id="subjectsList"></ul>
+      </div>
+    </dialog>
+
+    <dialog class="modal action-sheet" id="blockActionsDialog" aria-labelledby="blockActionsTitle">
+      <div class="action-sheet-body" id="blockActionsContent"></div>
+    </dialog>
+
+    <dialog class="modal guide-modal" id="guideDialog" aria-labelledby="guideDialogTitle">
+      <div class="guide-modal-body">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">Cómo funciona</p>
+            <h2 id="guideDialogTitle">Guía rápida</h2>
+          </div>
+          <button type="button" class="icon-btn" id="closeGuideDialog" aria-label="Cerrar guía">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+        <ul class="guide-list">
+          <li><strong>Horario semanal:</strong> cambia de semana con las flechas, usa «Hoy» para volver y alterna con «2 meses» para ver exámenes y sesiones de estudio.</li>
+          <li><strong>Crear bloques:</strong> elige clase, examen, actividad o estudio. Puedes marcar varios días a la vez; el bloque se crea en todos.</li>
+          <li><strong>Eventos multidía:</strong> al editar un bloque de un evento en varios días aparece la opción de aplicar cambios o eliminar todos los días del evento.</li>
+          <li><strong>Exámenes:</strong> indica la fecha y la app calcula cuándo y cuánto estudiar, con repaso final y límite diario configurable.</li>
+          <li><strong>Móvil:</strong> toca un día en la tira semanal; mantén pulsado un bloque para duplicarlo, moverlo de día o eliminarlo.</li>
+          <li><strong>Escritorio:</strong> arrastra un bloque para moverlo de día u hora; usa el borde inferior para cambiar su duración.</li>
+          <li><strong>Perfiles y compartir:</strong> cada perfil guarda su plan por separado; puedes compartir un enlace o exportar/importar una copia JSON desde Perfiles.</li>
+        </ul>
       </div>
     </dialog>
 

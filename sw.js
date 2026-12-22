@@ -1,10 +1,12 @@
-const CACHE_NAME = 'plan-estudio-v5';
+const CACHE_NAME = 'plan-estudio-v7';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './logic.js',
+  './sharing.js',
+  './storage.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -33,6 +35,23 @@ self.addEventListener('activate', (event) => {
         ),
       )
       .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    event.notification.data?.url || new URL('./', self.registration.scope).href;
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          if ('focus' in client) return client.focus();
+        }
+        if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+        return undefined;
+      }),
   );
 });
 

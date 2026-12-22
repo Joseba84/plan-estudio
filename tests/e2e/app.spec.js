@@ -1,0 +1,464 @@
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import { decodeSharePayload } from '../../sharing.js';
+
+function isoPlusDays(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function futureWeekdayISO(targetJsDay, minDays = 5) {
+  const now = new Date();
+  let delta = (targetJsDay - now.getDay() + 7) % 7;
+  while (delta < minDays) delta += 7;
+  return isoPlusDays(delta);
+}
+
+async function freshPage(page) {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'networkidle' });
+}
+
+async function setFormDays(page, days) {
+  const boxes = page.locator('#fDays input[type="checkbox"]');
+  const count = await boxes.count();
+  for (let i = 0; i < count; i += 1) {
+    const box = boxes.nth(i);
+    const value = Number(await box.getAttribute('value'));
+    if (days.includes(value)) await box.check();
+    else await box.uncheck();
+  }
+}
+
+async function readActiveState(page) {
+  return page.evaluate(() => {
+    const activeId = localStorage.getItem('plan-estudio-active-profile-v1');
+    return JSON.parse(localStorage.getItem('plan-estudio-data-v1:' + activeId));
+  });
+}
+
+async function createActivity(page, { title, days, start = '10:00', end = '11:00', reminder = '', subject = '', location = '' }) {
+  await page.locator('#addBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#fTitle').fill(title);
+  if (subject) await page.locator('#fSubject').fill(subject);
+  await page.locator('input[name="type"][value="actividad"]').check();
+  await setFormDays(page, days);
+  await page.locator('#fStart').fill(start);
+  await page.locator('#fEnd').fill(end);
+  if (location) await page.locator('#fLocation').fill(location);
+  if (reminder) await page.locator('#fReminder').selectOption(reminder);
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+}
+
+test('examen inteligente con franja, límite diario y repaso final', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoEnabled').uncheck();
+  const examDate = futureWeekdayISO(3, 6);
+  await page.locator('#addExamBtn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#fTitle').fill('Examen de Física');
+  await page.locator('#fSubject').fill('Física');
+  await page.locator('#fStart').fill('09:00');
+  await page.locator('#fEnd').fill('10:30');
+  await page.locator('#fDate').fill(examDate);
+  await page.locator('#fStudyHours').fill('2');
+  await page.locator('#fStudyWindowStart').fill('16:00');
+  await page.locator('#fStudyWindowEnd').fill('18:00');
+  await page.locator('#fMaxDaily').selectOption('60');
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+
+  await expect(page.locator('.plan-item')).toHaveCount(1);
+  const summary = page.locator('#planList .plan-summary');
+  await expect(summary).toContainText('2 h objetivo');
+  await expect(summary).toContainText('franja 16:00–18:00');
+  await expect(summary).toContainText('máx. 1 h/día');
+  const sessions = page.locator('#planList .plan-session-btn');
+  await expect(sessions).toHaveCount(3);
+  await expect(page.locator('#planList .plan-session-btn').last()).toBeVisible();
+  const sessionsText = await page.locator('#planList .plan-sessions').innerText();
+  expect(sessionsText).toContain('16:00');
+  const state = await readActiveState(page);
+  const exam = state.blocks.find((block) => block.type === 'examen');
+  expect(exam.studyWindowStart).toBe('16:00');
+  expect(exam.studyWindowEnd).toBe('18:00');
+  expect(exam.maxDailyMinutes).toBe(60);
+  expect(exam.studyHours).toBe(2);
+  const planSessionTexts = await page.locator('.block--plan').allInnerTexts();
+  expect(planSessionTexts.some((text) => text.includes('Repaso final'))).toBe(true);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(summary).toContainText('franja 16:00–18:00');
+  await expect(sessions).toHaveCount(3);
+});
+
+test('evento multidía: editar y eliminar todos los días a la vez', async ({ page }) => {
+  await freshPage(page);
+  await createActivity(page, {
+    title: 'Entrenamiento',
+    days: [2, 4, 6],
+    location: 'Gimnasio',
+    reminder: '15',
+  });
+  await expect(page.locator('.block--actividad')).toHaveCount(3);
+  let state = await readActiveState(page);
+  const activities = state.blocks.filter((block) => block.type === 'actividad');
+  expect(activities).toHaveLength(3);
+  expect(new Set(activities.map((block) => block.seriesId)).size).toBe(1);
+  expect(activities[0].seriesId).toBeTruthy();
+  expect(activities[0].reminderMinutes).toBe(15);
+
+  // Editar un día aplicando a todo el evento
+  await page.locator('.day-col[data-day="4"] .block--actividad').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#seriesOptions')).toBeVisible();
+  await expect(page.locator('#seriesOptionsHint')).toContainText('3 días');
+  await page.locator('#applySeriesCheckbox').check();
+  const checkedDays = await page
+    .locator('#fDays input:checked')
+    .evaluateAll((inputs) => inputs.map((input) => Number(input.value)).sort((a, b) => a - b));
+  expect(checkedDays).toEqual([2, 4, 6]);
+  await page.locator('#fLocation').fill('Pista');
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  state = await readActiveState(page);
+  const updated = state.blocks.filter((block) => block.type === 'actividad');
+  expect(updated).toHaveLength(3);
+  expect(updated.every((block) => block.location === 'Pista')).toBe(true);
+  expect(updated.some((block) => block.title === 'Entrenamiento')).toBe(true);
+  expect(updated.every((block) => block.reminderMinutes === 15)).toBe(true);
+
+  // Quitar un día a todo el evento
+  await page.locator('.day-col[data-day="2"] .block--actividad').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#applySeriesCheckbox').check();
+  await page.locator('#fDays input[value="4"]').uncheck();
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  state = await readActiveState(page);
+  expect(state.blocks.filter((block) => block.type === 'actividad').map((block) => block.day).sort()).toEqual([2, 6]);
+
+  // Eliminar todos los días del evento
+  await page.locator('.day-col[data-day="2"] .block--actividad').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await expect(page.locator('#seriesOptions')).toBeVisible();
+  await page.locator('#applySeriesCheckbox').check();
+  await page.locator('#deleteBlockBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  await expect(page.locator('.block--actividad')).toHaveCount(0);
+  state = await readActiveState(page);
+  expect(state.blocks.filter((block) => block.type === 'actividad')).toHaveLength(0);
+});
+
+test('recordatorios locales programados con notificación', async ({ page, context }) => {
+  await context.grantPermissions(['notifications']);
+  await page.clock.install({ time: new Date(2026, 11, 22, 9, 48, 0) });
+  await page.addInitScript(() => {
+    window.__notifications = [];
+    if (typeof window.Notification === 'undefined') {
+      window.Notification = class {
+        static permission = 'granted';
+        static requestPermission = async () => 'granted';
+      };
+    } else {
+      Object.defineProperty(window.Notification, 'permission', {
+        configurable: true,
+        get: () => 'granted',
+      });
+      window.Notification.requestPermission = async () => 'granted';
+    }
+    if (window.ServiceWorkerRegistration) {
+      ServiceWorkerRegistration.prototype.showNotification = async function (title, options) {
+        window.__notifications.push({ title, options });
+      };
+    }
+  });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('#notificationBtn')).toContainText('Avisos activados');
+
+  await createActivity(page, {
+    title: 'Entrenamiento',
+    days: [2],
+    start: '10:00',
+    end: '11:00',
+    location: 'Gimnasio',
+    reminder: '5',
+  });
+
+  await page.clock.fastForward(600);
+  await page.clock.fastForward(7 * 60 * 1000);
+  await page.waitForFunction(() => window.__notifications.length > 0);
+  const notifications = await page.evaluate(() => window.__notifications);
+  expect(notifications[0].title).toContain('Actividad: Entrenamiento');
+  expect(notifications[0].options.body).toContain('Empieza en 5 min');
+  expect(notifications[0].options.body).toContain('Gimnasio');
+});
+
+test('copia de seguridad JSON: exportar e importar como perfil nuevo', async ({ page }) => {
+  await freshPage(page);
+  await page.locator('#autoSubject').fill('Química');
+  await page.waitForFunction(() => document.querySelector('.block--auto .block-title')?.textContent === 'Estudiar Química');
+  await createActivity(page, { title: 'Entrenamiento', days: [2, 6], subject: 'Deporte' });
+
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#exportProfileBtn').click(),
+  ]);
+  expect(download.suggestedFilename()).toContain('plan-estudio-');
+  const filePath = await download.path();
+  const backup = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  expect(backup.app).toBe('plan-estudio');
+  expect(backup.profileName).toBe('Mi plan');
+  expect(backup.plan.blocks.length).toBe(3);
+  expect(backup.plan.autoStudy.subject).toBe('Química');
+
+  await page.locator('#newProfileName').fill('Copia');
+  await page.locator('#createProfileBtn').click();
+  await page.waitForSelector('#profileDialog', { state: 'hidden' });
+  await expect(page.locator('#emptyOnboarding')).toBeVisible();
+  await expect(page.locator('.block')).toHaveCount(0);
+
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  await page.setInputFiles('#importProfileInput', filePath);
+  await page.waitForSelector('#shareDialog[open]');
+  await expect(page.locator('#shareDialogTitle')).toContainText('Te han compartido un plan');
+  await page.locator('[data-share-action="import-new"]').click();
+  await page.waitForSelector('#shareDialog', { state: 'hidden' });
+  await expect(page.locator('#profileName')).toHaveText('Mi plan (2)');
+  await expect(page.locator('#autoSubject')).toHaveValue('Química');
+  const importedState = await readActiveState(page);
+  expect(importedState.blocks.filter((block) => block.type === 'actividad')).toHaveLength(2);
+
+  // Archivo inválido
+  await page.locator('#profileMenuBtn').click();
+  await page.waitForSelector('#profileDialog[open]');
+  await page.setInputFiles('#importProfileInput', {
+    name: 'mal.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{no-es-json'),
+  });
+  await expect(page.locator('#toast')).toContainText('copia de seguridad no es válido');
+  await page.locator('#closeProfileDialog').click();
+});
+
+test('buscador, filtros, estilos de materia y tema oscuro', async ({ page }) => {
+  await freshPage(page);
+  await createActivity(page, {
+    title: 'Entrenamiento',
+    days: [2, 6],
+    subject: 'Deporte',
+    location: 'Gimnasio',
+  });
+  await expect(page.locator('.block--actividad')).toHaveCount(2);
+
+  // Búsqueda por texto
+  await page.locator('#searchInput').fill('Deporte');
+  await expect(page.locator('.block--actividad')).toHaveCount(2);
+  await expect(page.locator('.block--auto')).toHaveCount(0);
+  await expect(page.locator('#clearFiltersBtn')).toBeVisible();
+  await page.locator('#searchInput').fill('sin-resultados');
+  await expect(page.locator('.block')).toHaveCount(0);
+  await expect(page.locator('.day-empty').first()).toContainText('Sin resultados');
+  await page.locator('#clearFiltersBtn').click();
+  await expect(page.locator('.block')).toHaveCount(9);
+
+  // Filtro por materia
+  const subjectOptions = await page.locator('#filterSubject option').allTextContents();
+  expect(subjectOptions).toEqual(expect.arrayContaining(['Todas las materias', 'Física', 'Deporte']));
+  await page.locator('#filterSubject').selectOption('Deporte');
+  await expect(page.locator('.block--actividad')).toHaveCount(2);
+  await expect(page.locator('.block--auto')).toHaveCount(0);
+  await page.locator('#clearFiltersBtn').click();
+
+  // Estilos por materia
+  await page.locator('#subjectsBtn').click();
+  await page.waitForSelector('#subjectsDialog[open]');
+  await page.locator('[data-subject-color="Deporte"]').evaluate((el) => {
+    el.value = '#ff5500';
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.locator('[data-subject-tag="Deporte"]').fill('Sport');
+  await page.locator('[data-subject-tag="Deporte"]').press('Tab');
+  await page.locator('#closeSubjectsDialog').click();
+  await page.waitForSelector('#subjectsDialog', { state: 'hidden' });
+  const styledState = await readActiveState(page);
+  expect(styledState.subjectStyles.Deporte).toEqual({ color: '#ff5500', tag: 'Sport' });
+  await expect(page.locator('.block--actividad').first()).toContainText('Sport · Deporte');
+  const customColor = await page
+    .locator('.block--actividad')
+    .first()
+    .evaluate((el) => getComputedStyle(el).getPropertyValue('--block-color').trim());
+  expect(customColor).toBe('#ff5500');
+
+  // Tema oscuro persistente
+  await page.locator('#themeToggleBtn').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.locator('#themeToggleBtn').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('arrastrar y redimensionar bloques en escritorio', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1050 });
+  await freshPage(page);
+  const block = page.locator('.block--clase').first();
+  const blockBox = await block.boundingBox();
+  const targetCol = page.locator('.day-col[data-day="3"]');
+  const colBox = await targetCol.boundingBox();
+
+  await page.mouse.move(blockBox.x + blockBox.width / 2, blockBox.y + blockBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(colBox.x + colBox.width / 2, colBox.y + 120 + 3, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('#blockDialog')).not.toBeVisible();
+
+  let state = await readActiveState(page);
+  let moved = state.blocks.find((item) => item.title === 'Clase particular');
+  expect(moved.day).toBe(3);
+  expect(moved.start).toBe('10:00');
+  expect(moved.end).toBe('11:30');
+
+  const movedBlock = page.locator('.day-col[data-day="3"] .block--clase');
+  const handleBox = await movedBlock.locator('.block-resize-handle').boundingBox();
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2 + 30, { steps: 5 });
+  await page.mouse.up();
+  state = await readActiveState(page);
+  moved = state.blocks.find((item) => item.title === 'Clase particular');
+  expect(moved.end).toBe('12:00');
+});
+
+test('móvil: onboarding con plantillas y acciones por pulsación larga', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+
+  // Perfil nuevo vacío + plantilla
+  await page.locator('#profileMenuBtn').click();
+  await page.locator('#newProfileName').fill('Nuevo');
+  await page.locator('#createProfileBtn').click();
+  await page.waitForSelector('#profileDialog', { state: 'hidden' });
+  await expect(page.locator('#emptyOnboarding')).toBeVisible();
+  await page.locator('[data-template="entrenamiento"]').click();
+  await expect(page.locator('#emptyOnboarding')).toBeHidden();
+  await expect(page.locator('#autoEnabled')).toBeChecked();
+  await page.locator('.mobile-day-tab').nth(1).click(); // martes: estudio de Física
+
+  // Pulsación larga para duplicar
+  const manualBlock = page
+    .locator('.mobile-block--estudio:not(.mobile-block--auto):not(.mobile-block--plan)')
+    .first();
+  await expect(manualBlock).toBeVisible();
+  await manualBlock.scrollIntoViewIfNeeded();
+  const box = await manualBlock.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.waitForSelector('#blockActionsDialog[open]');
+  await expect(page.locator('#blockActionsTitle')).toContainText('Estudio de Física');
+  await page.locator('[data-block-action="duplicate"]').click();
+  await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+  let state = await readActiveState(page);
+  const copy = state.blocks.find((item) => item.title.includes('(copia)'));
+  expect(copy).toBeTruthy();
+  expect(copy.day).toBe(3);
+
+  // Pulsación larga para mover de día
+  const copiedBlock = page
+    .locator('.mobile-block--estudio:not(.mobile-block--auto):not(.mobile-block--plan)')
+    .first();
+  await copiedBlock.scrollIntoViewIfNeeded();
+  const copyBox = await copiedBlock.boundingBox();
+  await page.mouse.move(copyBox.x + copyBox.width / 2, copyBox.y + copyBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.waitForSelector('#blockActionsDialog[open]');
+  await page.locator('[data-block-action="move"]').click();
+  await page.locator('[data-move-day="5"]').click();
+  await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+  state = await readActiveState(page);
+  expect(state.blocks.find((item) => item.title.includes('(copia)')).day).toBe(5);
+
+  // Pulsación larga para eliminar
+  const movedBlock = page
+    .locator('.mobile-block--estudio:not(.mobile-block--auto):not(.mobile-block--plan)')
+    .first();
+  await movedBlock.scrollIntoViewIfNeeded();
+  const movedBox = await movedBlock.boundingBox();
+  await page.mouse.move(movedBox.x + movedBox.width / 2, movedBox.y + movedBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.waitForSelector('#blockActionsDialog[open]');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('[data-block-action="delete"]').click();
+  await page.waitForSelector('#blockActionsDialog', { state: 'hidden' });
+  await expect
+    .poll(async () => (await readActiveState(page)).blocks.some((item) => item.title.includes('(copia)')))
+    .toBe(false);
+});
+
+test('compartir enlace e importar como perfil nuevo', async ({ page, browser }) => {
+  await freshPage(page);
+  await page.locator('#autoSubject').fill('Química');
+  await page.waitForFunction(() => document.querySelector('.block--auto .block-title')?.textContent === 'Estudiar Química');
+  await page.locator('#sharePlanBtn').click();
+  await page.waitForSelector('#shareDialog[open]');
+  const shareUrl = await page.locator('#shareLinkInput').inputValue();
+  expect(shareUrl).toContain('#plan=');
+  const payload = new URL(shareUrl).hash.slice('#plan='.length);
+  const decoded = await decodeSharePayload(payload);
+  expect(decoded.profileName).toBe('Mi plan');
+  expect(decoded.state.autoStudy.subject).toBe('Química');
+
+  const recipientContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: 'es-ES',
+  });
+  const recipient = await recipientContext.newPage();
+  await recipient.goto(shareUrl, { waitUntil: 'networkidle' });
+  await recipient.waitForSelector('#shareDialog[open]');
+  await expect(recipient.locator('#shareDialogTitle')).toContainText('Te han compartido un plan');
+  await recipient.locator('[data-share-action="import-new"]').click();
+  await recipient.waitForSelector('#shareDialog', { state: 'hidden' });
+  await expect(recipient.locator('#profileName')).toHaveText('Mi plan (2)');
+  await expect(recipient.locator('#autoSubject')).toHaveValue('Química');
+  await recipientContext.close();
+});
+
+test('PWA: service worker, caché y recarga sin conexión', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  const sw = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return {
+      active: Boolean(registration.active),
+      controller: Boolean(navigator.serviceWorker.controller),
+      caches: await caches.keys(),
+    };
+  });
+  expect(sw.active).toBe(true);
+  expect(sw.controller).toBe(true);
+  expect(sw.caches).toContain('plan-estudio-v7');
+
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.planner-card')).toBeVisible();
+  await expect(page.locator('.mobile-day-tab, .day-col').first()).toBeVisible();
+  await context.setOffline(false);
+});

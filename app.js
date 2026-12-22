@@ -9,10 +9,8 @@ import {
   buildStudyPlans,
   clone,
   countdownLabel,
-  decodeSharePayload,
   dayById,
   durationMinutes,
-  encodeSharePayload,
   formatDuration,
   formatTimeRange,
   fromMinutes,
@@ -24,6 +22,7 @@ import {
   getMonthGridDates,
   getRecurringBlocks,
   getStatsFromBlocks,
+  getUpcomingReminders,
   getWeekDateISOs,
   isTime,
   isValidDateISO,
@@ -37,11 +36,24 @@ import {
   validateBlock,
   weekdayFromISO,
 } from './logic.js';
+import {
+  ACTIVE_PROFILE_KEY,
+  LEGACY_STORAGE_KEY,
+  PROFILES_KEY,
+  generateProfileId,
+  getStoredActiveProfileId,
+  initializeProfileStorage,
+  loadProfileState,
+  normalizeProfileName,
+  profileDataKey,
+  profileInitial,
+  readProfilesFromStorage,
+  saveActiveProfileIdToStorage,
+  saveProfileState,
+  saveProfilesToStorage,
+} from './storage.js';
+import { decodeSharePayload, encodeSharePayload } from './sharing.js';
 
-const LEGACY_STORAGE_KEY = 'plan-estudio-v1';
-const PROFILES_KEY = 'plan-estudio-profiles-v1';
-const ACTIVE_PROFILE_KEY = 'plan-estudio-active-profile-v1';
-const PROFILE_DATA_PREFIX = 'plan-estudio-data-v1:';
 const HOUR_PX = 60; // Keep in sync with --hour-height in styles.css
 
 const TYPE_ICONS = {
@@ -62,7 +74,7 @@ const TYPE_PLACEHOLDERS = {
 const TYPE_HINTS = {
   clase: 'Clases y clases particulares con horario fijo.',
   examen:
-    'Exámenes: indica la fecha para calcular cuándo y cuánto estudiar con tus huecos libres. Las horas son opcionales (se estiman automáticamente).',
+    'Exámenes: indica la fecha para calcular cuándo y cuánto estudiar con tus huecos libres. Puedes ajustar horas objetivo, franja, límite diario y recibir un repaso final.',
   actividad:
     'Eventos que no son de estudio (entrenamiento, gimnasio, recados…). Ocupan tiempo y te ayudan a ver tu disponibilidad real.',
   estudio: 'Sesiones de estudio o repaso que quieres reservar.',
@@ -75,6 +87,14 @@ const $ = (selector) => document.querySelector(selector);
 
 const calendar = $('#calendar');
 const calendarScroll = $('.calendar-scroll');
+const searchInput = $('#searchInput');
+const filterTypeSelect = $('#filterType');
+const filterSubjectSelect = $('#filterSubject');
+const subjectsBtn = $('#subjectsBtn');
+const clearFiltersBtn = $('#clearFiltersBtn');
+const subjectsDialog = $('#subjectsDialog');
+const closeSubjectsDialogBtn = $('#closeSubjectsDialog');
+const subjectsList = $('#subjectsList');
 const weekStats = $('#weekStats');
 const viewWeekBtn = $('#viewWeekBtn');
 const viewMonthsBtn = $('#viewMonthsBtn');
@@ -102,6 +122,16 @@ const addBtn = $('#addBtn');
 const addExamBtn = $('#addExamBtn');
 const printBtn = $('#printBtn');
 const resetBtn = $('#resetBtn');
+const notificationBtn = $('#notificationBtn');
+const guideBtn = $('#guideBtn');
+const guideDialog = $('#guideDialog');
+const closeGuideDialogBtn = $('#closeGuideDialog');
+const themeToggleBtn = $('#themeToggleBtn');
+const themeIconUse = $('#themeIconUse');
+const emptyOnboarding = $('#emptyOnboarding');
+const emptyAddBtn = $('#emptyAddBtn');
+const blockActionsDialog = $('#blockActionsDialog');
+const blockActionsContent = $('#blockActionsContent');
 const toast = $('#toast');
 const installAndroidBtn = $('#installAndroidBtn');
 const installIosBtn = $('#installIosBtn');
@@ -118,6 +148,9 @@ const profileList = $('#profileList');
 const newProfileForm = $('#newProfileForm');
 const newProfileName = $('#newProfileName');
 const profileError = $('#profileError');
+const exportProfileBtn = $('#exportProfileBtn');
+const importProfileBtn = $('#importProfileBtn');
+const importProfileInput = $('#importProfileInput');
 const sharePlanBtn = $('#sharePlanBtn');
 const shareDialog = $('#shareDialog');
 const shareDialogEyebrow = $('#shareDialogEyebrow');
@@ -139,9 +172,16 @@ const fStart = $('#fStart');
 const fEnd = $('#fEnd');
 const fDate = $('#fDate');
 const fStudyHours = $('#fStudyHours');
+const fStudyWindowStart = $('#fStudyWindowStart');
+const fStudyWindowEnd = $('#fStudyWindowEnd');
+const fMaxDaily = $('#fMaxDaily');
+const fReminder = $('#fReminder');
 const examDateField = $('#examDateField');
 const fLocation = $('#fLocation');
 const fNotes = $('#fNotes');
+const seriesOptions = $('#seriesOptions');
+const seriesOptionsHint = $('#seriesOptionsHint');
+const applySeriesCheckbox = $('#applySeriesCheckbox');
 const formError = $('#formError');
 const deleteBlockBtn = $('#deleteBlockBtn');
 const closeDialogBtn = $('#closeDialog');
@@ -149,13 +189,26 @@ const cancelBtn = $('#cancelBtn');
 const saveBtn = $('#saveBtn');
 
 let editingId = null;
+let editingSeriesInfo = null;
+let editingBlockOriginal = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
 let pendingSharedPlan = null;
 let shareDialogMode = null;
 let sharedHashRequestId = 0;
+let lastWeekRange = null;
+let actionBlockId = null;
+let longPressTimer = null;
+let suppressClickUntil = 0;
+const THEME_STORAGE_KEY = 'plan-estudio-theme-v1';
 
 let viewMode = 'week'; // 'week' | 'twoMonths'
+let activeFilterText = '';
+let activeFilterType = '';
+let activeFilterSubject = '';
+let filterRenderTimer = null;
+let liveRenderTimer = null;
+let lastSubjectOptionsKey = '';
 let weekStart = startOfWeekDate(new Date());
 let twoMonthStart = startOfMonthDate(new Date());
 let mobileSelectedDay = weekdayFromISO(toLocalDateISO(new Date()));
@@ -168,138 +221,19 @@ let profiles = [];
 let activeProfileId = null;
 let state = normalizeState(clone(DEFAULT_STATE));
 
-function profileDataKey(profileId) {
-  return `${PROFILE_DATA_PREFIX}${profileId}`;
-}
-
-function generateProfileId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `profile-${crypto.randomUUID()}`;
-  }
-  return `profile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeProfileName(value) {
-  return String(value ?? '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .slice(0, 24);
-}
-
-function profileInitial(name) {
-  const chars = Array.from(normalizeProfileName(name));
-  return chars.length > 0 ? chars[0].toLocaleUpperCase('es') : '?';
-}
-
-function readProfilesFromStorage() {
-  try {
-    const raw = window.localStorage.getItem(PROFILES_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    const seen = new Set();
-    const cleaned = [];
-    for (const item of parsed) {
-      if (!item || typeof item !== 'object') continue;
-      const id = typeof item.id === 'string' ? item.id.trim() : '';
-      const name = normalizeProfileName(item.name);
-      if (!id || !name || seen.has(id)) continue;
-      seen.add(id);
-      cleaned.push({
-        id,
-        name,
-        createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
-      });
-    }
-    return cleaned.length > 0 ? cleaned : null;
-  } catch {
-    return null;
-  }
-}
-
-function loadProfileState(profileId) {
-  try {
-    const raw = window.localStorage.getItem(profileDataKey(profileId));
-    if (raw) return normalizeState(JSON.parse(raw));
-  } catch {
-    return normalizeState(clone(DEFAULT_STATE));
-  }
-  return normalizeState(clone(DEFAULT_STATE));
-}
-
-function saveProfileState(profileId, profileState) {
-  try {
-    window.localStorage.setItem(
-      profileDataKey(profileId),
-      JSON.stringify(profileState),
-    );
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function saveProfiles() {
-  try {
-    window.localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
-    return true;
-  } catch {
-    return false;
-  }
+  return saveProfilesToStorage(profiles);
 }
 
 function saveActiveProfileId() {
-  try {
-    window.localStorage.setItem(ACTIVE_PROFILE_KEY, activeProfileId);
-  } catch {
-    // El perfil sigue activo en memoria aunque el navegador no permita guardar.
-  }
+  saveActiveProfileIdToStorage(activeProfileId);
 }
 
 function initializeProfiles() {
-  const stored = readProfilesFromStorage();
-  if (stored) {
-    profiles = stored;
-  } else {
-    const id = generateProfileId();
-    const createdAt = new Date().toISOString();
-    profiles = [{ id, name: 'Mi plan', createdAt }];
-
-    let legacyState = null;
-    try {
-      const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (legacyRaw) legacyState = normalizeState(JSON.parse(legacyRaw));
-    } catch {
-      legacyState = null;
-    }
-
-    const initialData = legacyState || normalizeState(clone(DEFAULT_STATE));
-    const savedData = saveProfileState(id, initialData);
-    const savedProfiles = saveProfiles();
-    activeProfileId = id;
-    saveActiveProfileId();
-    if (legacyState && savedData && savedProfiles) {
-      try {
-        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-      } catch {
-        // Si no se puede limpiar la clave antigua, se ignora: ya está migrada.
-      }
-    }
-  }
-
-  let storedActive = null;
-  try {
-    storedActive = window.localStorage.getItem(ACTIVE_PROFILE_KEY);
-  } catch {
-    storedActive = null;
-  }
-  if (profiles.some((profile) => profile.id === storedActive)) {
-    activeProfileId = storedActive;
-  } else if (!profiles.some((profile) => profile.id === activeProfileId)) {
-    activeProfileId = profiles[0].id;
-  }
-  saveActiveProfileId();
-  state = loadProfileState(activeProfileId);
+  const snapshot = initializeProfileStorage();
+  profiles = snapshot.profiles;
+  activeProfileId = snapshot.activeProfileId;
+  state = snapshot.state;
 }
 
 function getActiveProfile() {
@@ -402,12 +336,195 @@ function showToast(message) {
   }, 2200);
 }
 
+/* ---------- Filtros y estilos de materias ---------- */
+
+function filterIsActive() {
+  return Boolean(activeFilterText || activeFilterType || activeFilterSubject);
+}
+
+function matchesFilter(item) {
+  if (!filterIsActive()) return true;
+  const type = item?.type || '';
+  const isAuto = Boolean(item?.auto);
+  if (activeFilterType) {
+    if (activeFilterType === 'auto') {
+      if (!isAuto) return false;
+    } else if (activeFilterType === 'estudio') {
+      if (type !== 'estudio' || isAuto) return false;
+    } else if (type !== activeFilterType) {
+      return false;
+    }
+  }
+  const subject = String(item?.subject || '').trim();
+  if (activeFilterSubject && subject !== activeFilterSubject) return false;
+  const query = activeFilterText.toLocaleLowerCase('es');
+  if (query) {
+    const haystack = [
+      item?.title,
+      item?.examTitle,
+      item?.subject,
+      item?.location,
+      item?.notes,
+      item?.type,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase('es');
+    if (!haystack.includes(query)) return false;
+  }
+  return true;
+}
+
+function updateFilterUi() {
+  if (!clearFiltersBtn) return;
+  clearFiltersBtn.hidden = !filterIsActive();
+}
+
+function resetFilters() {
+  activeFilterText = '';
+  activeFilterType = '';
+  activeFilterSubject = '';
+  if (searchInput) searchInput.value = '';
+  if (filterTypeSelect) filterTypeSelect.value = '';
+  if (filterSubjectSelect) filterSubjectSelect.value = '';
+  updateFilterUi();
+}
+
+function getKnownSubjects() {
+  const subjects = new Set();
+  for (const block of state.blocks || []) {
+    if (block.subject) subjects.add(block.subject);
+  }
+  if (state.autoStudy?.subject) subjects.add(state.autoStudy.subject);
+  for (const subject of Object.keys(state.subjectStyles || {})) {
+    if (subject) subjects.add(subject);
+  }
+  return [...subjects].sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+function syncFilterSubjectOptions() {
+  const subjects = getKnownSubjects();
+  const key = subjects.join('\u0001');
+  if (key !== lastSubjectOptionsKey) {
+    lastSubjectOptionsKey = key;
+    filterSubjectSelect.innerHTML =
+      '<option value="">Todas las materias</option>' +
+      subjects
+        .map(
+          (subject) =>
+            `<option value="${escapeHtml(subject)}">${escapeHtml(subject)}</option>`,
+        )
+        .join('');
+  }
+  if (activeFilterSubject && !subjects.includes(activeFilterSubject)) {
+    activeFilterSubject = '';
+  }
+  filterSubjectSelect.value = activeFilterSubject;
+  updateFilterUi();
+}
+
+function defaultSubjectColor(subject) {
+  const palette = [
+    '#3b6ea5',
+    '#b4483b',
+    '#96621b',
+    '#2f6b4f',
+    '#2f7270',
+    '#6b5b95',
+    '#8a4f7d',
+    '#4f6b2f',
+  ];
+  let hash = 0;
+  for (const char of String(subject || '')) {
+    hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+  }
+  return palette[hash % palette.length];
+}
+
+function getSubjectStyle(subject) {
+  if (!subject) return null;
+  return state.subjectStyles?.[subject] || null;
+}
+
+function renderSubjectsDialog() {
+  const subjects = getKnownSubjects();
+  if (subjects.length === 0) {
+    subjectsList.innerHTML = `
+      <li class="subjects-empty">
+        Añade una materia a algún bloque para personalizar su color o etiqueta.
+      </li>`;
+    return;
+  }
+  subjectsList.innerHTML = subjects
+    .map((subject) => {
+      const style = getSubjectStyle(subject);
+      const color = style?.color || defaultSubjectColor(subject);
+      return `
+        <li class="subject-row">
+          <div class="subject-row-main">
+            <span class="subject-color-preview" style="background:${color}" aria-hidden="true"></span>
+            <strong>${escapeHtml(subject)}</strong>
+          </div>
+          <label class="subject-field">
+            <span>Color</span>
+            <input
+              type="color"
+              value="${color}"
+              data-subject-color="${escapeHtml(subject)}"
+              aria-label="Color de ${escapeHtml(subject)}"
+            />
+          </label>
+          <label class="subject-field subject-field--tag">
+            <span>Etiqueta</span>
+            <input
+              type="text"
+              maxlength="16"
+              value="${escapeHtml(style?.tag || '')}"
+              placeholder="Ej. Examen"
+              data-subject-tag="${escapeHtml(subject)}"
+              aria-label="Etiqueta de ${escapeHtml(subject)}"
+            />
+          </label>
+          <button
+            type="button"
+            class="icon-btn subject-reset-btn"
+            data-subject-reset="${escapeHtml(subject)}"
+            aria-label="Quitar personalización de ${escapeHtml(subject)}"
+            title="Quitar personalización"
+            ${style ? '' : 'disabled'}
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </li>`;
+    })
+    .join('');
+}
+
+function setSubjectStyle(subject, { color, tag }) {
+  const cleanColor = /^#[0-9a-fA-F]{6}$/.test(color || '')
+    ? color.toLowerCase()
+    : '';
+  const cleanTag = String(tag ?? '')
+    .trim()
+    .slice(0, 16);
+  state.subjectStyles = state.subjectStyles || {};
+  if (!cleanColor && !cleanTag) {
+    delete state.subjectStyles[subject];
+  } else {
+    state.subjectStyles[subject] = { color: cleanColor, tag: cleanTag };
+  }
+  persist();
+  renderSubjectsDialog();
+  renderLive();
+}
+
 /* ---------- Week data ---------- */
 
 function buildWeekData(plans, now) {
   const weekDates = getWeekDateISOs(toLocalDateISO(weekStart));
   const blocksByDate = new Map();
   const allBlocks = [];
+  const allUnfiltered = [];
 
   for (const dateISO of weekDates) {
     const weekday = weekdayFromISO(dateISO);
@@ -437,7 +554,9 @@ function buildWeekData(plans, now) {
         });
       }
     }
-    const blocks = [...manualBlocks, ...autoBlocks, ...planBlocks];
+    const dateBlocks = [...manualBlocks, ...autoBlocks, ...planBlocks];
+    allUnfiltered.push(...dateBlocks);
+    const blocks = dateBlocks.filter(matchesFilter);
     blocksByDate.set(dateISO, blocks);
     allBlocks.push(...blocks);
   }
@@ -446,7 +565,7 @@ function buildWeekData(plans, now) {
     weekDates,
     blocksByDate,
     allBlocks,
-    range: getCalendarRange(allBlocks),
+    range: getCalendarRange(allUnfiltered),
     todayISO: toLocalDateISO(now),
   };
 }
@@ -463,8 +582,8 @@ function renderPeriodControls() {
   if (isWeek) {
     periodLabel.textContent = formatWeekRange(weekStart);
     plannerHintText.textContent = isMobileLayout()
-      ? 'Elige un día en la tira superior y toca un bloque para editarlo. Los bloques punteados son sugerencias: verde para la reserva automática y azul para el plan de examen.'
-      : 'Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Los bloques punteados son sugerencias: verde para la reserva automática y azul para el plan de examen.';
+      ? 'Elige un día en la tira superior y toca un bloque para editarlo. Mantén pulsado un bloque para duplicarlo, moverlo de día o borrarlo.'
+      : 'Haz clic en un hueco para añadir un bloque o en un bloque para editarlo. Arrastra un bloque para moverlo de día u hora, o usa su borde inferior para cambiar la duración. Los bloques punteados son sugerencias.';
     mobileScrollHintText.textContent = 'Desliza el horario para ver todos los días';
     calendarScroll.setAttribute(
       'aria-label',
@@ -492,6 +611,9 @@ function renderBlock(block, range) {
 
   const isPlan = block.type === 'plan';
   const isAuto = Boolean(block.auto);
+  const isManual = !isPlan && !isAuto;
+  const subjectStyle = block.subject ? getSubjectStyle(block.subject) : null;
+  const customColor = subjectStyle?.color || '';
 
   let sizeClass = '';
   if (minutes <= 35) sizeClass = ' block--tiny';
@@ -510,7 +632,9 @@ function renderBlock(block, range) {
   } else if (isAuto) {
     metaParts.push('Hueco libre');
   } else {
-    if (block.subject) metaParts.push(block.subject);
+    if (block.subject) {
+      metaParts.push(subjectStyle?.tag ? `${subjectStyle.tag} · ${block.subject}` : block.subject);
+    }
     if (block.location) metaParts.push(block.location);
     if (block.type === 'examen' && isValidDateISO(block.date)) {
       metaParts.push(formatShortDate(block.date));
@@ -538,12 +662,12 @@ function renderBlock(block, range) {
   return `
     <${tag}
       ${tagAttributes}
-      class="block block--${block.type}${autoClass}${sizeClass}"
+      class="block block--${block.type}${autoClass}${sizeClass}${isManual ? ' block--manual' : ''}"
       data-block-id="${escapeHtml(block.id || '')}"
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
       data-date="${occurrenceDate}"
-      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns}"
+      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns};${customColor ? `--block-color:${customColor};` : ''}"
       aria-label="${escapeHtml(ariaLabel)}"
       title="${escapeHtml(ariaLabel)}"
     >
@@ -553,12 +677,14 @@ function renderBlock(block, range) {
       </span>
       <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
       ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
+      ${isManual ? '<span class="block-resize-handle" aria-hidden="true"></span>' : ''}
     </${tag}>`;
 }
 
 function renderWeekCalendar(ctx) {
   const { weekData } = ctx;
   const { weekDates, blocksByDate, range, todayISO } = weekData;
+  lastWeekRange = range;
   const totalHours = range.endHour - range.startHour;
   calendar.style.setProperty('--total-hours', String(totalHours));
 
@@ -603,7 +729,7 @@ function renderWeekCalendar(ctx) {
     const isWeekend = weekday >= 6;
     html += `<div class="day-col${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-day="${weekday}" data-date="${dateISO}" role="group" aria-label="${day.name} ${date.getDate()} ${monthShort(date)}">`;
     if (laidOut.length === 0) {
-      html += '<span class="day-empty">Hueco libre</span>';
+      html += `<span class="day-empty">${filterIsActive() ? 'Sin resultados' : 'Hueco libre'}</span>`;
     }
     for (const block of laidOut) {
       html += renderBlock(block, range);
@@ -653,10 +779,21 @@ function renderMonthsView(ctx) {
 
       const examsInDay = inMonth
         ? getBlocksForDate(state, dateISO).filter(
-            (block) => block.type === 'examen' && block.date === dateISO,
+            (block) =>
+              block.type === 'examen' &&
+              block.date === dateISO &&
+              matchesFilter(block),
           )
         : [];
-      const sessionsInDay = inMonth ? sessionsByDate.get(dateISO) || [] : [];
+      const sessionsInDay = inMonth
+        ? (sessionsByDate.get(dateISO) || []).filter((session) =>
+            matchesFilter({
+              type: 'plan',
+              title: session.title,
+              subject: session.subject,
+            }),
+          )
+        : [];
       const events = [
         ...examsInDay.map((block) => ({ kind: 'exam', block })),
         ...sessionsInDay.map((session) => ({ kind: 'plan', session })),
@@ -664,15 +801,16 @@ function renderMonthsView(ctx) {
       const visibleEvents = events.slice(0, 3);
       const hiddenCount = events.length - visibleEvents.length;
 
-      const routineTypes = inMonth
-        ? [
-            ...new Set(
-              getRecurringBlocks(state)
-                .filter((block) => Number(block.day) === weekday)
-                .map((block) => block.type),
-            ),
-          ]
-        : [];
+      const routineTypes =
+        inMonth && !filterIsActive()
+          ? [
+              ...new Set(
+                getRecurringBlocks(state)
+                  .filter((block) => Number(block.day) === weekday)
+                  .map((block) => block.type),
+              ),
+            ]
+          : [];
 
       html += `<div class="month-cell${inMonth ? '' : ' is-outside'}${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-date="${dateISO}">`;
       const dayAriaLabel = inMonth
@@ -718,6 +856,8 @@ function renderMonthsView(ctx) {
 function renderMobileBlock(block) {
   const isPlan = block.type === 'plan';
   const isAuto = Boolean(block.auto);
+  const subjectStyle = block.subject ? getSubjectStyle(block.subject) : null;
+  const customColor = subjectStyle?.color || '';
   const iconId = isPlan
     ? 'i-book'
     : isAuto
@@ -730,7 +870,9 @@ function renderMobileBlock(block) {
   } else if (isAuto) {
     metaParts.push('Hueco libre reservado automáticamente');
   } else {
-    if (block.subject) metaParts.push(block.subject);
+    if (block.subject) {
+      metaParts.push(subjectStyle?.tag ? `${subjectStyle.tag} · ${block.subject}` : block.subject);
+    }
     if (block.location) metaParts.push(block.location);
     if (block.type === 'examen' && isValidDateISO(block.date)) {
       metaParts.push(formatShortDate(block.date));
@@ -754,6 +896,7 @@ function renderMobileBlock(block) {
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
       data-date="${occurrenceDate}"
+      style="${customColor ? `--block-color:${customColor};` : ''}"
     >
       <span class="mobile-block-time">
         <strong>${block.start}</strong>
@@ -830,7 +973,13 @@ function renderMobileWeekCalendar(ctx) {
       <div class="mobile-agenda">`;
 
   if (selectedBlocks.length === 0) {
-    html += `
+    html += filterIsActive()
+      ? `
+      <div class="mobile-empty">
+        <strong>Sin resultados</strong>
+        <span>No hay bloques que coincidan con el filtro.</span>
+      </div>`
+      : `
       <div class="mobile-empty">
         <strong>Hueco libre</strong>
         <span>No tienes nada planificado este día.</span>
@@ -978,16 +1127,24 @@ function renderAutoNote() {
 }
 
 function renderExams() {
-  const exams = getExams(state);
+  const allExams = getExams(state);
+  const exams = allExams.filter(matchesFilter);
   examCount.textContent = String(exams.length);
 
   if (exams.length === 0) {
+    const filteredOut = filterIsActive() && allExams.length > 0;
     examList.innerHTML = `
       <li class="exam-empty">
-        <svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>
+        <svg class="icon" aria-hidden="true"><use href="${
+          filteredOut ? '#i-search' : '#i-calendar'
+        }"></use></svg>
         <p>
-          <strong>Sin exámenes todavía</strong>
-          <span>Añade un examen con fecha para ver aquí la cuenta atrás.</span>
+          <strong>${filteredOut ? 'Sin resultados con el filtro' : 'Sin exámenes todavía'}</strong>
+          <span>${
+            filteredOut
+              ? 'Prueba a cambiar la búsqueda o los filtros.'
+              : 'Añade un examen con fecha para ver aquí la cuenta atrás.'
+          }</span>
         </p>
       </li>`;
     return;
@@ -1064,7 +1221,7 @@ function planSummary(plan) {
     return {
       text: `${formatDuration(plan.targetMinutes)} objetivo${autoLabel} · ${plan.sessions.length} ${
         plan.sessions.length === 1 ? 'sesión' : 'sesiones'
-      } · ${formatDuration(plan.availableMinutes)} libres antes del examen (franja 09:00–21:00).`,
+      } · ${formatDuration(plan.availableMinutes)} libres antes del examen (franja ${plan.windowStart}–${plan.windowEnd}, máx. ${formatDuration(plan.maxDailyMinutes)}/día).`,
       className: 'plan-summary is-ok',
     };
   }
@@ -1085,7 +1242,14 @@ function planSummary(plan) {
 }
 
 function renderPlanCard(ctx) {
-  const relevantPlans = ctx.plans.filter((plan) => plan.status !== 'past');
+  const allRelevantPlans = ctx.plans.filter((plan) => plan.status !== 'past');
+  const relevantPlans = allRelevantPlans.filter((plan) =>
+    matchesFilter({
+      type: 'plan',
+      title: plan.examTitle,
+      subject: plan.subject,
+    }),
+  );
   const sessionCount = relevantPlans.reduce(
     (sum, plan) => sum + plan.sessions.length,
     0,
@@ -1093,12 +1257,19 @@ function renderPlanCard(ctx) {
   planCount.textContent = String(sessionCount);
 
   if (relevantPlans.length === 0) {
+    const filteredOut = filterIsActive() && allRelevantPlans.length > 0;
     planList.innerHTML = `
       <div class="plan-empty">
-        <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+        <svg class="icon" aria-hidden="true"><use href="${
+          filteredOut ? '#i-search' : '#i-sparkles'
+        }"></use></svg>
         <p>
-          <strong>Sin sesiones planificadas</strong>
-          <span>Añade un examen con fecha y calcularemos cuándo estudiar según tus huecos libres.</span>
+          <strong>${filteredOut ? 'Sin resultados con el filtro' : 'Sin sesiones planificadas'}</strong>
+          <span>${
+            filteredOut
+              ? 'Prueba a cambiar la búsqueda o los filtros.'
+              : 'Añade un examen con fecha y calcularemos cuándo estudiar según tus huecos libres.'
+          }</span>
         </p>
       </div>`;
     return;
@@ -1148,6 +1319,7 @@ function renderPlanCard(ctx) {
 }
 
 function renderLive() {
+  syncFilterSubjectOptions();
   const now = new Date();
   const plans = buildStudyPlans(state, now);
   const ctx = {
@@ -1161,6 +1333,246 @@ function renderLive() {
   renderExams();
   renderPlanCard(ctx);
   renderAutoNote();
+  if (emptyOnboarding) {
+    emptyOnboarding.hidden = !(
+      state.blocks.length === 0 &&
+      !state.autoStudy.enabled &&
+      !filterIsActive()
+    );
+  }
+  queueReminderRefresh();
+}
+
+/* ---------- Recordatorios locales ---------- */
+
+let reminderTimers = new Map();
+let reminderRefreshTimer = null;
+const notifiedReminderKeys = new Set();
+
+function notificationsSupported() {
+  return typeof Notification !== 'undefined';
+}
+
+function updateNotificationUi() {
+  if (!notificationBtn) return;
+  if (!notificationsSupported()) {
+    notificationBtn.textContent = 'Avisos no disponibles';
+    notificationBtn.disabled = true;
+    return;
+  }
+  const permission = Notification.permission;
+  notificationBtn.disabled = false;
+  if (permission === 'granted') {
+    notificationBtn.textContent = 'Avisos activados';
+    notificationBtn.setAttribute('aria-label', 'Avisos locales activados');
+  } else if (permission === 'denied') {
+    notificationBtn.textContent = 'Avisos bloqueados';
+    notificationBtn.setAttribute('aria-label', 'Avisos locales bloqueados en el navegador');
+  } else {
+    notificationBtn.textContent = 'Activar avisos';
+    notificationBtn.setAttribute('aria-label', 'Activar avisos locales');
+  }
+}
+
+function maybeRequestNotificationPermission() {
+  if (!notificationsSupported()) return;
+  if (Notification.permission === 'default') {
+    Notification.requestPermission()
+      .then(() => {
+        updateNotificationUi();
+        scheduleReminders();
+      })
+      .catch(() => {});
+  }
+}
+
+async function showReminderNotification(reminder) {
+  const iconHref = new URL('./icons/icon-192.png', window.location.href).href;
+  const options = {
+    body: reminder.body,
+    icon: iconHref,
+    badge: iconHref,
+    tag: reminder.key,
+    data: { url: new URL('./', window.location.href).href },
+  };
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.ready;
+      if (registration && typeof registration.showNotification === 'function') {
+        await registration.showNotification(reminder.title, options);
+        return;
+      }
+    }
+  } catch {
+    // Se intenta la API Notification directa como alternativa.
+  }
+  try {
+    if (notificationsSupported() && Notification.permission === 'granted') {
+      new Notification(reminder.title, options);
+    }
+  } catch {
+    // Sin permisos o sin soporte de notificaciones.
+  }
+}
+
+function clearReminderTimers() {
+  for (const timer of reminderTimers.values()) clearTimeout(timer);
+  reminderTimers.clear();
+}
+
+function scheduleReminders() {
+  clearReminderTimers();
+  if (!notificationsSupported() || Notification.permission !== 'granted') return;
+  const now = new Date();
+  const reminders = getUpcomingReminders(state, now, 21);
+  for (const reminder of reminders) {
+    if (notifiedReminderKeys.has(reminder.key)) continue;
+    const delay = reminder.triggerAt.getTime() - now.getTime();
+    if (delay <= 0) continue;
+    const handle = window.setTimeout(() => {
+      reminderTimers.delete(reminder.key);
+      if (notifiedReminderKeys.has(reminder.key)) return;
+      notifiedReminderKeys.add(reminder.key);
+      if (notifiedReminderKeys.size > 200) {
+        const oldest = notifiedReminderKeys.values().next().value;
+        notifiedReminderKeys.delete(oldest);
+      }
+      showReminderNotification(reminder);
+    }, delay);
+    reminderTimers.set(reminder.key, handle);
+  }
+}
+
+function queueReminderRefresh(delay = 400) {
+  if (reminderRefreshTimer) clearTimeout(reminderRefreshTimer);
+  reminderRefreshTimer = window.setTimeout(() => {
+    reminderRefreshTimer = null;
+    scheduleReminders();
+  }, delay);
+}
+
+function scheduleLiveRender(delay = 160) {
+  if (liveRenderTimer) clearTimeout(liveRenderTimer);
+  liveRenderTimer = window.setTimeout(() => {
+    liveRenderTimer = null;
+    renderLive();
+  }, delay);
+}
+
+/* ---------- Plantillas, onboarding y tema ---------- */
+
+function templateBlock(overrides) {
+  return {
+    id: createId(),
+    title: '',
+    type: 'clase',
+    subject: '',
+    day: 1,
+    start: '09:00',
+    end: '10:30',
+    location: '',
+    notes: '',
+    date: '',
+    studyHours: null,
+    seriesId: '',
+    reminderMinutes: null,
+    studyWindowStart: '',
+    studyWindowEnd: '',
+    maxDailyMinutes: null,
+    ...overrides,
+  };
+}
+
+function applyTemplate(templateId) {
+  let blocks = [];
+  let autoStudy = { ...state.autoStudy };
+
+  if (templateId === 'universidad') {
+    const mathSeries = createSeriesId();
+    const physicsSeries = createSeriesId();
+    blocks = [
+      templateBlock({ title: 'Clase de Cálculo', type: 'clase', subject: 'Matemáticas', day: 1, start: '09:00', end: '10:30', location: 'Aula 1', seriesId: mathSeries }),
+      templateBlock({ title: 'Clase de Cálculo', type: 'clase', subject: 'Matemáticas', day: 3, start: '09:00', end: '10:30', location: 'Aula 1', seriesId: mathSeries }),
+      templateBlock({ title: 'Clase de Física', type: 'clase', subject: 'Física', day: 2, start: '11:00', end: '12:30', location: 'Laboratorio', seriesId: physicsSeries }),
+      templateBlock({ title: 'Clase de Física', type: 'clase', subject: 'Física', day: 4, start: '11:00', end: '12:30', location: 'Laboratorio', seriesId: physicsSeries }),
+      templateBlock({ title: 'Seminario', type: 'clase', subject: 'Historia', day: 5, start: '10:00', end: '11:30' }),
+    ];
+    autoStudy = { ...autoStudy, enabled: true, subject: 'Física', days: [1, 2, 3, 4, 5], start: '16:00', end: '18:00' };
+  } else if (templateId === 'oposiciones') {
+    const studySeries = createSeriesId();
+    const trainingSeries = createSeriesId();
+    for (const day of [1, 2, 3, 4, 5]) {
+      blocks.push(templateBlock({ title: 'Estudio de temas', type: 'estudio', subject: 'Oposiciones', day, start: '08:30', end: '10:00', seriesId: studySeries }));
+    }
+    for (const day of [1, 3, 5]) {
+      blocks.push(templateBlock({ title: 'Entrenamiento', type: 'actividad', subject: 'Deporte', day, start: '18:00', end: '19:00', location: 'Gimnasio', seriesId: trainingSeries }));
+    }
+    autoStudy = { ...autoStudy, enabled: true, subject: 'Oposiciones', days: [1, 2, 3, 4, 5], start: '10:30', end: '12:30' };
+  } else if (templateId === 'entrenamiento') {
+    const trainingSeries = createSeriesId();
+    const studySeries = createSeriesId();
+    for (const day of [1, 3, 5]) {
+      blocks.push(templateBlock({ title: 'Entrenamiento', type: 'actividad', subject: 'Deporte', day, start: '18:00', end: '19:30', location: 'Gimnasio', seriesId: trainingSeries }));
+    }
+    blocks.push(templateBlock({ title: 'Carrera', type: 'actividad', subject: 'Deporte', day: 6, start: '10:00', end: '11:30', location: 'Parque' }));
+    for (const day of [2, 4]) {
+      blocks.push(templateBlock({ title: 'Estudio de Física', type: 'estudio', subject: 'Física', day, start: '17:00', end: '18:30', seriesId: studySeries }));
+    }
+    autoStudy = { ...autoStudy, enabled: true, subject: 'Física', days: [1, 2, 3, 4, 5, 6, 7], start: '16:00', end: '18:00' };
+  } else {
+    return;
+  }
+
+  state = normalizeState({
+    schemaVersion: 2,
+    blocks,
+    autoStudy,
+    subjectStyles: state.subjectStyles || {},
+  });
+  resetFilters();
+  resetPlannerViewToToday();
+  persist();
+  renderAutoControls();
+  renderLive();
+  const names = {
+    universidad: 'Universidad',
+    oposiciones: 'Oposiciones',
+    entrenamiento: 'Entrenamiento',
+  };
+  showToast(`Plantilla «${names[templateId]}» aplicada`);
+}
+
+function getStoredTheme() {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveStoredTheme(value) {
+  try {
+    if (value) window.localStorage.setItem(THEME_STORAGE_KEY, value);
+    else window.localStorage.removeItem(THEME_STORAGE_KEY);
+  } catch {
+    // Sin persistencia de tema si el navegador lo bloquea.
+  }
+}
+
+function applyTheme(preference) {
+  const resolved =
+    preference === 'dark' || preference === 'light'
+      ? preference
+      : window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light';
+  document.documentElement.dataset.theme = resolved;
+  if (themeIconUse) themeIconUse.setAttribute('href', resolved === 'dark' ? '#i-sun' : '#i-moon');
+  if (themeToggleBtn) {
+    themeToggleBtn.setAttribute('aria-label', resolved === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro');
+    themeToggleBtn.setAttribute('aria-pressed', String(resolved === 'dark'));
+  }
+  return resolved;
 }
 
 /* ---------- View navigation ---------- */
@@ -1202,11 +1614,24 @@ function setSelectedFormDays(days) {
   });
 }
 
+function createSeriesId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `series-${crypto.randomUUID()}`;
+  }
+  return `series-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getSeriesBlocks(seriesId) {
+  if (!seriesId) return [];
+  return state.blocks.filter((block) => block.seriesId === seriesId);
+}
+
 function updateTypeUI(type) {
   const safeType = Object.prototype.hasOwnProperty.call(BLOCK_TYPES, type) ? type : 'clase';
   const isExam = safeType === 'examen';
   examDateField.hidden = !isExam;
   daysField.hidden = isExam;
+  seriesOptions.hidden = isExam || !editingSeriesInfo;
   fTitle.placeholder = TYPE_PLACEHOLDERS[safeType];
   typeHint.textContent = TYPE_HINTS[safeType];
 }
@@ -1231,10 +1656,15 @@ function showFormError(message, field) {
   }
   const fieldMap = {
     title: fTitle,
+    subject: fSubject,
     start: fStart,
     end: fEnd,
     date: fDate,
     studyHours: fStudyHours,
+    studyWindowStart: fStudyWindowStart,
+    studyWindowEnd: fStudyWindowEnd,
+    maxDailyMinutes: fMaxDaily,
+    reminderMinutes: fReminder,
   };
   const target = fieldMap[field];
   if (target) {
@@ -1257,6 +1687,24 @@ function setFormValues(source) {
     Number.isFinite(Number(source.studyHours)) && Number(source.studyHours) > 0
       ? String(source.studyHours)
       : '';
+  fStudyWindowStart.value = isTime(source.studyWindowStart)
+    ? source.studyWindowStart
+    : '';
+  fStudyWindowEnd.value = isTime(source.studyWindowEnd)
+    ? source.studyWindowEnd
+    : '';
+  fMaxDaily.value =
+    source.maxDailyMinutes !== null &&
+    source.maxDailyMinutes !== undefined &&
+    ['60', '90', '120', '180', '240'].includes(String(source.maxDailyMinutes))
+      ? String(source.maxDailyMinutes)
+      : '';
+  fReminder.value =
+    source.reminderMinutes !== null &&
+    source.reminderMinutes !== undefined &&
+    ['5', '10', '15', '30', '60', '1440'].includes(String(source.reminderMinutes))
+      ? String(source.reminderMinutes)
+      : '';
   fLocation.value = source.location || '';
   fNotes.value = source.notes || '';
 }
@@ -1265,6 +1713,30 @@ function openBlockDialog({ mode = 'create', block = null, prefill = null } = {})
   clearFormError();
   blockForm.reset();
   editingId = mode === 'edit' && block ? block.id : null;
+  editingSeriesInfo = null;
+  editingBlockOriginal = null;
+  applySeriesCheckbox.checked = false;
+
+  if (mode === 'edit' && block) {
+    editingBlockOriginal = {
+      id: block.id,
+      day: Number(block.day),
+      seriesId: block.seriesId || '',
+    };
+    const group = block.seriesId ? getSeriesBlocks(block.seriesId) : [];
+    if (group.length > 1) {
+      editingSeriesInfo = {
+        seriesId: block.seriesId,
+        blockIds: group.map((item) => item.id),
+        days: group.map((item) => Number(item.day)).sort((a, b) => a - b),
+      };
+    }
+  }
+
+  seriesOptions.hidden = !editingSeriesInfo;
+  seriesOptionsHint.textContent = editingSeriesInfo
+    ? `Este evento está en ${editingSeriesInfo.days.length} días. Marca la casilla para editar o eliminar todos los días a la vez.`
+    : '';
 
   const isAutoPrefill = Boolean(mode === 'create' && prefill?.auto);
   const source =
@@ -1406,6 +1878,7 @@ function switchProfile(profileId, { notify = true } = {}) {
   activeProfileId = profile.id;
   saveActiveProfileId();
   state = loadProfileState(activeProfileId);
+  resetFilters();
   resetPlannerViewToToday();
   renderProfileUi();
   renderAutoControls();
@@ -1438,6 +1911,7 @@ function createProfile(nameValue) {
   activeProfileId = id;
   saveActiveProfileId();
   state = loadProfileState(id);
+  resetFilters();
   resetPlannerViewToToday();
   newProfileName.value = '';
   clearProfileError();
@@ -1471,6 +1945,7 @@ function deleteProfile(profileId) {
     activeProfileId = profiles[0].id;
     saveActiveProfileId();
     state = loadProfileState(activeProfileId);
+    resetFilters();
     resetPlannerViewToToday();
     renderProfileUi();
     renderAutoControls();
@@ -1670,6 +2145,7 @@ function finishSharedImport() {
   clearShareHash();
   shareDialogMode = 'done';
   if (shareDialog.open) shareDialog.close();
+  if (profileDialog.open) profileDialog.close();
 }
 
 function closeShareDialog() {
@@ -1692,6 +2168,7 @@ function importSharedPlanAsNewProfile() {
   activeProfileId = id;
   saveActiveProfileId();
   state = loadProfileState(id);
+  resetFilters();
   resetPlannerViewToToday();
   renderProfileUi();
   renderAutoControls();
@@ -1709,6 +2186,7 @@ function importSharedPlanOverwriteCurrent() {
   if (!confirmed) return;
 
   state = normalizeState(clone(pendingSharedPlan.state));
+  resetFilters();
   resetPlannerViewToToday();
   persist();
   renderAutoControls();
@@ -1716,6 +2194,78 @@ function importSharedPlanOverwriteCurrent() {
   finishSharedImport();
   showToast('Plan importado en el perfil actual');
 }
+
+/* ---------- Copia de seguridad JSON ---------- */
+
+function exportProfileBackup() {
+  const profile = getActiveProfile();
+  if (!profile) return;
+  const payload = {
+    app: 'plan-estudio',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profileName: profile.name,
+    plan: normalizeState(clone(state)),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const slug =
+    profile.name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase() || 'perfil';
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `plan-estudio-${slug}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast('Copia de seguridad exportada');
+}
+
+async function handleImportBackupFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    let rawPlan = null;
+    let importedName = '';
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.plan && typeof parsed.plan === 'object') {
+        rawPlan = parsed.plan;
+        importedName = normalizeProfileName(parsed.profileName || parsed.name || '');
+      } else if (Array.isArray(parsed.blocks)) {
+        rawPlan = parsed;
+      }
+    }
+    if (!rawPlan || !Array.isArray(rawPlan.blocks)) {
+      throw new Error('Formato de copia no válido');
+    }
+    const fallbackName = `${getActiveProfile().name} (importado)`;
+    const shared = {
+      profileName: importedName || normalizeProfileName(fallbackName) || 'Plan importado',
+      state: normalizeState(rawPlan),
+    };
+    pendingSharedPlan = shared;
+    renderShareDialogImport(shared);
+    if (!shareDialog.open) shareDialog.showModal();
+  } catch {
+    showToast('El archivo de copia de seguridad no es válido');
+  }
+}
+
+exportProfileBtn.addEventListener('click', exportProfileBackup);
+importProfileBtn.addEventListener('click', () => importProfileInput.click());
+importProfileInput.addEventListener('change', () => {
+  const file = importProfileInput.files?.[0];
+  importProfileInput.value = '';
+  handleImportBackupFile(file);
+});
 
 async function handleSharedHash() {
   const rawHash = window.location.hash.slice(1);
@@ -1743,9 +2293,383 @@ async function handleSharedHash() {
   }
 }
 
+/* ---------- Interacciones de bloques ---------- */
+
+function clampDragStartMinutes(minutes, duration) {
+  const maxStart = Math.floor((23 * 60 + 59 - duration) / 15) * 15;
+  return Math.max(0, Math.min(maxStart, minutes));
+}
+
+function startBlockDrag(event, block, blockEl) {
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const duration = durationMinutes(block);
+  let active = false;
+  let ghost = null;
+  let target = null;
+
+  const onMove = (moveEvent) => {
+    if (
+      !active &&
+      Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 5
+    ) {
+      return;
+    }
+    if (!active) {
+      active = true;
+      blockEl.classList.add('is-dragging');
+      document.body.classList.add('is-dragging-block');
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      document.body.appendChild(ghost);
+    }
+    moveEvent.preventDefault();
+
+    const cols = [...calendar.querySelectorAll('.day-col')];
+    if (cols.length === 0) return;
+    let hoverCol = null;
+    for (const col of cols) {
+      const rect = col.getBoundingClientRect();
+      if (moveEvent.clientX >= rect.left && moveEvent.clientX <= rect.right) {
+        hoverCol = col;
+        break;
+      }
+    }
+    if (!hoverCol) {
+      let best = Infinity;
+      for (const col of cols) {
+        const rect = col.getBoundingClientRect();
+        const distance = Math.abs(moveEvent.clientX - (rect.left + rect.right) / 2);
+        if (distance < best) {
+          best = distance;
+          hoverCol = col;
+        }
+      }
+    }
+    if (!hoverCol) return;
+
+    const rect = hoverCol.getBoundingClientRect();
+    const range = lastWeekRange || { startHour: 8, endHour: 21 };
+    const totalMinutes = (range.endHour - range.startHour) * 60;
+    const rawMinutes = ((moveEvent.clientY - rect.top) / rect.height) * totalMinutes;
+    const snapped = Math.round(rawMinutes / 15) * 15;
+    const startMinutes = Math.floor(
+      clampDragStartMinutes(range.startHour * 60 + snapped, duration) / 15,
+    ) * 15;
+    const dateISO = hoverCol.dataset.date;
+    const day = Number(hoverCol.dataset.day);
+    target = {
+      dateISO,
+      day,
+      start: fromMinutes(startMinutes),
+      end: fromMinutes(startMinutes + duration),
+    };
+
+    cols.forEach((col) => col.classList.toggle('is-drop-target', col === hoverCol));
+    ghost.textContent = `${dayById(day).short} ${parseLocalDate(dateISO).getDate()} · ${formatTimeRange(target.start, target.end)}`;
+    ghost.style.left = `${moveEvent.clientX}px`;
+    ghost.style.top = `${moveEvent.clientY}px`;
+  };
+
+  const cleanup = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+    blockEl.classList.remove('is-dragging');
+    document.body.classList.remove('is-dragging-block');
+    if (ghost) {
+      ghost.remove();
+      ghost = null;
+    }
+    calendar
+      .querySelectorAll('.is-drop-target')
+      .forEach((col) => col.classList.remove('is-drop-target'));
+  };
+
+  const onUp = () => {
+    const wasActive = active;
+    const finalTarget = target;
+    cleanup();
+    if (!wasActive || !finalTarget) return;
+    suppressClickUntil = Date.now() + 600;
+    const isDatedExam = block.type === 'examen' && isValidDateISO(block.date);
+    const changed =
+      Number(block.day) !== finalTarget.day ||
+      block.start !== finalTarget.start ||
+      block.end !== finalTarget.end ||
+      (isDatedExam && block.date !== finalTarget.dateISO);
+    if (!changed) return;
+    block.day = finalTarget.day;
+    block.start = finalTarget.start;
+    block.end = finalTarget.end;
+    if (isDatedExam) block.date = finalTarget.dateISO;
+    if (block.seriesId) block.seriesId = '';
+    persist();
+    renderLive();
+    showToast('Bloque movido');
+  };
+
+  const onCancel = cleanup;
+  document.addEventListener('pointermove', onMove, { passive: false });
+  document.addEventListener('pointerup', onUp, { once: true });
+  document.addEventListener('pointercancel', onCancel, { once: true });
+}
+
+function startBlockResize(event, block, blockEl) {
+  const startY = event.clientY;
+  const column = blockEl.closest('.day-col');
+  if (!column) return;
+  const rect = column.getBoundingClientRect();
+  const range = lastWeekRange || { startHour: 8, endHour: 21 };
+  const totalMinutes = (range.endHour - range.startHour) * 60;
+  const startMinutes = toMinutes(block.start);
+  const originalEnd = toMinutes(block.end);
+  const maxEnd = Math.floor((23 * 60 + 59) / 15) * 15;
+  let active = false;
+  let ghost = null;
+  let newEnd = originalEnd;
+
+  const onMove = (moveEvent) => {
+    if (!active && Math.abs(moveEvent.clientY - startY) < 3) return;
+    if (!active) {
+      active = true;
+      blockEl.classList.add('is-dragging');
+      document.body.classList.add('is-dragging-block');
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      document.body.appendChild(ghost);
+    }
+    moveEvent.preventDefault();
+    const rawMinutes = ((moveEvent.clientY - rect.top) / rect.height) * totalMinutes;
+    const snapped = Math.round(rawMinutes / 15) * 15;
+    newEnd = Math.max(
+      startMinutes + 15,
+      Math.min(maxEnd, range.startHour * 60 + snapped),
+    );
+    const height = Math.max((newEnd - startMinutes) * (HOUR_PX / 60), 22);
+    blockEl.style.setProperty('--height', String(height));
+    ghost.textContent = `${block.start} – ${fromMinutes(newEnd)}`;
+    ghost.style.left = `${moveEvent.clientX}px`;
+    ghost.style.top = `${moveEvent.clientY}px`;
+  };
+
+  const cleanup = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+    blockEl.classList.remove('is-dragging');
+    document.body.classList.remove('is-dragging-block');
+    if (ghost) {
+      ghost.remove();
+      ghost = null;
+    }
+  };
+
+  const onUp = () => {
+    const wasActive = active;
+    cleanup();
+    if (!wasActive) return;
+    suppressClickUntil = Date.now() + 600;
+    if (newEnd !== originalEnd && newEnd - startMinutes >= 15) {
+      block.end = fromMinutes(newEnd);
+      if (block.seriesId) block.seriesId = '';
+      persist();
+      renderLive();
+      showToast('Duración actualizada');
+    } else {
+      renderLive();
+    }
+  };
+  const onCancel = () => {
+    cleanup();
+    renderLive();
+  };
+
+  document.addEventListener('pointermove', onMove, { passive: false });
+  document.addEventListener('pointerup', onUp, { once: true });
+  document.addEventListener('pointercancel', onCancel, { once: true });
+}
+
+function openBlockActions(blockId) {
+  const block = state.blocks.find((item) => item.id === blockId);
+  if (!block) return;
+  actionBlockId = blockId;
+  renderBlockActions('main');
+  if (!blockActionsDialog.open) blockActionsDialog.showModal();
+}
+
+function renderBlockActions(mode = 'main') {
+  const block = state.blocks.find((item) => item.id === actionBlockId);
+  if (!block) {
+    if (blockActionsDialog.open) blockActionsDialog.close();
+    return;
+  }
+  const title = escapeHtml(block.title);
+
+  if (mode === 'move') {
+    blockActionsContent.innerHTML = `
+      <div class="action-sheet-head">
+        <div>
+          <p class="eyebrow">Mover bloque</p>
+          <h2 id="blockActionsTitle">${title}</h2>
+        </div>
+        <button type="button" class="icon-btn" data-action-close aria-label="Cerrar acciones">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <p class="action-sheet-label">Elige el día de destino</p>
+      <div class="action-sheet-days">
+        ${DAYS.map(
+          (day) =>
+            `<button type="button" class="action-sheet-day${day.id === Number(block.day) ? ' is-current' : ''}" data-move-day="${day.id}">${day.short}</button>`,
+        ).join('')}
+      </div>
+      <button type="button" class="action-sheet-btn action-sheet-btn--cancel" data-block-action="back">Volver</button>`;
+    return;
+  }
+
+  blockActionsContent.innerHTML = `
+    <div class="action-sheet-head">
+      <div>
+        <p class="eyebrow">Acciones rápidas</p>
+        <h2 id="blockActionsTitle">${title}</h2>
+      </div>
+      <button type="button" class="icon-btn" data-action-close aria-label="Cerrar acciones">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+      </button>
+    </div>
+    <div class="action-sheet-actions">
+      <button type="button" class="action-sheet-btn" data-block-action="edit">
+        <span>Editar</span><small>Cambiar datos, días u horario</small>
+      </button>
+      <button type="button" class="action-sheet-btn" data-block-action="duplicate">
+        <span>Duplicar</span><small>Crear una copia en el día siguiente</small>
+      </button>
+      <button type="button" class="action-sheet-btn" data-block-action="move">
+        <span>Mover de día</span><small>Cambiar el bloque a otro día</small>
+      </button>
+      <button type="button" class="action-sheet-btn action-sheet-btn--danger" data-block-action="delete">
+        <span>Eliminar</span><small>Borrar este bloque</small>
+      </button>
+      <button type="button" class="action-sheet-btn action-sheet-btn--cancel" data-block-action="cancel">Cancelar</button>
+    </div>`;
+}
+
+function duplicateBlockToNextDay(block) {
+  const copy = {
+    ...block,
+    id: createId(),
+    title: `${block.title} (copia)`.slice(0, 80),
+    seriesId: '',
+  };
+  if (block.type === 'examen' && isValidDateISO(block.date)) {
+    const nextDate = addDaysDate(parseLocalDate(block.date), 1);
+    copy.date = toLocalDateISO(nextDate);
+    copy.day = weekdayFromISO(copy.date);
+  } else {
+    copy.day = (Number(block.day) % 7) + 1;
+  }
+  state.blocks.push(copy);
+  persist();
+  mobileSelectedDay = copy.day;
+  renderLive();
+  showToast(`Bloque duplicado en ${dayById(copy.day).name}`);
+}
+
+function moveBlockToDay(block, dayNumber) {
+  if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 7) return;
+  if (block.type === 'examen' && isValidDateISO(block.date)) {
+    const examDate = parseLocalDate(block.date);
+    const monday = startOfWeekDate(examDate);
+    block.date = toLocalDateISO(addDaysDate(monday, dayNumber - 1));
+  }
+  block.day = dayNumber;
+  if (block.seriesId) block.seriesId = '';
+  persist();
+  mobileSelectedDay = dayNumber;
+  renderLive();
+  showToast(`Bloque movido a ${dayById(dayNumber).name}`);
+}
+
 /* ---------- Event listeners ---------- */
 
+calendar.addEventListener('pointerdown', (event) => {
+  if (event.button !== undefined && event.button !== 0) return;
+
+  if (viewMode === 'week' && isMobileLayout()) {
+    const mobileBlock = event.target.closest('.mobile-block');
+    if (
+      !mobileBlock ||
+      mobileBlock.dataset.plan === 'true' ||
+      mobileBlock.dataset.auto === 'true'
+    ) {
+      return;
+    }
+    const blockId = mobileBlock.dataset.blockId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let timer = null;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (longPressTimer === timer) longPressTimer = null;
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', cancel);
+      document.removeEventListener('pointercancel', cancel);
+    };
+    const cancel = () => cleanup();
+    const onMove = (moveEvent) => {
+      if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 10) {
+        cleanup();
+      }
+    };
+    timer = window.setTimeout(() => {
+      timer = null;
+      longPressTimer = null;
+      cleanup();
+      suppressClickUntil = Date.now() + 900;
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate(10);
+        } catch {
+          // Sin vibración disponible.
+        }
+      }
+      openBlockActions(blockId);
+    }, 550);
+    longPressTimer = timer;
+    document.addEventListener('pointermove', onMove, { passive: true });
+    document.addEventListener('pointerup', cancel, { once: true });
+    document.addEventListener('pointercancel', cancel, { once: true });
+    return;
+  }
+
+  if (viewMode !== 'week' || isMobileLayout()) return;
+  const blockEl = event.target.closest('.block');
+  if (!blockEl || blockEl.dataset.auto === 'true' || blockEl.dataset.plan === 'true') {
+    return;
+  }
+  const block = state.blocks.find((item) => item.id === blockEl.dataset.blockId);
+  if (!block) return;
+  if (event.target.closest('.block-resize-handle')) {
+    startBlockResize(event, block, blockEl);
+  } else {
+    startBlockDrag(event, block, blockEl);
+  }
+});
+
+calendar.addEventListener('contextmenu', (event) => {
+  if (isMobileLayout() && event.target.closest('.mobile-block')) {
+    event.preventDefault();
+  }
+});
+
 calendar.addEventListener('click', (event) => {
+  if (Date.now() < suppressClickUntil) {
+    event.preventDefault();
+    return;
+  }
+  if (event.target.closest('.block-resize-handle')) return;
   if (viewMode === 'twoMonths') {
     const examChip = event.target.closest('.month-event--exam');
     if (examChip) {
@@ -1889,7 +2813,8 @@ autoEnabled.addEventListener('change', () => {
 autoSubject.addEventListener('input', () => {
   state.autoStudy.subject = autoSubject.value.slice(0, 40);
   persist();
-  renderLive();
+  renderAutoNote();
+  scheduleLiveRender(160);
 });
 
 autoStart.addEventListener('change', () => {
@@ -1967,6 +2892,70 @@ addExamBtn.addEventListener('click', () => {
 
 printBtn.addEventListener('click', () => window.print());
 
+emptyOnboarding.addEventListener('click', (event) => {
+  const templateButton = event.target.closest('[data-template]');
+  if (templateButton) {
+    applyTemplate(templateButton.dataset.template);
+    return;
+  }
+  if (event.target.closest('#emptyAddBtn')) addBtn.click();
+});
+
+guideBtn.addEventListener('click', () => {
+  if (!guideDialog.open) guideDialog.showModal();
+});
+closeGuideDialogBtn.addEventListener('click', () => guideDialog.close());
+guideDialog.addEventListener('click', (event) => {
+  if (event.target === guideDialog) guideDialog.close();
+});
+
+themeToggleBtn.addEventListener('click', () => {
+  const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  const next = current === 'dark' ? 'light' : 'dark';
+  saveStoredTheme(next);
+  applyTheme(next);
+});
+
+window
+  .matchMedia('(prefers-color-scheme: dark)')
+  .addEventListener('change', () => {
+    if (!getStoredTheme()) applyTheme('');
+  });
+
+notificationBtn.addEventListener('click', async () => {
+  if (!notificationsSupported()) {
+    showToast('Este navegador no permite avisos locales');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    showToast('Los avisos ya están activados');
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    showToast('Los avisos están bloqueados en los ajustes del navegador');
+    return;
+  }
+  try {
+    const permission = await Notification.requestPermission();
+    updateNotificationUi();
+    if (permission === 'granted') {
+      showToast('Avisos activados');
+      scheduleReminders();
+    } else {
+      showToast('Avisos no activados');
+    }
+  } catch {
+    showToast('No se pudieron activar los avisos');
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) queueReminderRefresh(50);
+});
+window.setInterval(() => {
+  if (!document.hidden) queueReminderRefresh(0);
+}, 6 * 60 * 60 * 1000);
+
 resetBtn.addEventListener('click', () => {
   const profile = getActiveProfile();
   const confirmed = window.confirm(
@@ -1985,6 +2974,15 @@ typeOptions.addEventListener('change', (event) => {
   const input = event.target.closest('input[name="type"]');
   if (!input) return;
   updateTypeUI(input.value);
+});
+
+applySeriesCheckbox.addEventListener('change', () => {
+  if (!editingBlockOriginal) return;
+  if (applySeriesCheckbox.checked && editingSeriesInfo) {
+    setSelectedFormDays(editingSeriesInfo.days);
+  } else {
+    setSelectedFormDays([editingBlockOriginal.day]);
+  }
 });
 
 function syncDateToDay() {
@@ -2027,16 +3025,40 @@ blockForm.addEventListener('submit', (event) => {
   const originalBlock = wasEditing
     ? state.blocks.find((block) => block.id === editingId)
     : null;
+  const applyToSeries = Boolean(
+    wasEditing &&
+      applySeriesCheckbox.checked &&
+      editingSeriesInfo &&
+      type !== 'examen',
+  );
+  const originalDay = originalBlock ? Number(originalBlock.day) : null;
+
   let primaryDay = selectedDays[0];
   let extraDays = selectedDays.slice(1);
 
   if (
+    !applyToSeries &&
     originalBlock &&
-    selectedDays.includes(Number(originalBlock.day)) &&
-    type !== 'examen'
+    type !== 'examen' &&
+    selectedDays.includes(originalDay)
   ) {
-    primaryDay = Number(originalBlock.day);
+    primaryDay = originalDay;
     extraDays = selectedDays.filter((day) => day !== primaryDay);
+  }
+
+  let targetSeriesId = '';
+  if (type !== 'examen') {
+    if (applyToSeries) {
+      targetSeriesId = editingSeriesInfo.seriesId;
+    } else if (!wasEditing) {
+      targetSeriesId = selectedDays.length > 1 ? createSeriesId() : '';
+    } else {
+      const oldSeriesId = originalBlock?.seriesId || '';
+      const oldGroupSize = oldSeriesId ? getSeriesBlocks(oldSeriesId).length : 0;
+      if (selectedDays.length > 1) targetSeriesId = createSeriesId();
+      else if (oldSeriesId && oldGroupSize > 1) targetSeriesId = '';
+      else targetSeriesId = oldSeriesId;
+    }
   }
 
   const result = validateBlock({
@@ -2050,6 +3072,11 @@ blockForm.addEventListener('submit', (event) => {
     notes: fNotes.value,
     date: type === 'examen' ? fDate.value : '',
     studyHours: type === 'examen' ? fStudyHours.value : '',
+    seriesId: targetSeriesId,
+    reminderMinutes: fReminder.value,
+    studyWindowStart: type === 'examen' ? fStudyWindowStart.value : '',
+    studyWindowEnd: type === 'examen' ? fStudyWindowEnd.value : '',
+    maxDailyMinutes: type === 'examen' ? fMaxDaily.value : '',
   });
 
   if (!result.ok) {
@@ -2059,17 +3086,48 @@ blockForm.addEventListener('submit', (event) => {
 
   const savedBlock = result.block;
 
-  if (wasEditing) {
+  if (applyToSeries) {
+    const seriesId = editingSeriesInfo.seriesId;
+    const group = getSeriesBlocks(seriesId);
+    const existingByDay = new Map();
+    for (const groupBlock of group) {
+      const day = Number(groupBlock.day);
+      if (!existingByDay.has(day)) existingByDay.set(day, groupBlock);
+    }
+    const selectedSet = new Set(selectedDays);
+    state.blocks = state.blocks.filter(
+      (block) =>
+        !(block.seriesId === seriesId && !selectedSet.has(Number(block.day))),
+    );
+    for (const day of selectedDays) {
+      const existing = existingByDay.get(day);
+      const updatedData = { ...savedBlock, day, seriesId };
+      if (existing) {
+        const index = state.blocks.findIndex((block) => block.id === existing.id);
+        if (index !== -1) {
+          state.blocks[index] = { id: existing.id, ...updatedData };
+        }
+      } else {
+        state.blocks.push({ id: createId(), ...updatedData });
+      }
+    }
+  } else if (wasEditing) {
     const index = state.blocks.findIndex((block) => block.id === editingId);
     if (index !== -1) {
       state.blocks[index] = { id: editingId, ...savedBlock };
     }
+    for (const day of extraDays) {
+      state.blocks.push({ id: createId(), ...savedBlock, day });
+    }
   } else {
     state.blocks.push({ id: createId(), ...savedBlock });
+    for (const day of extraDays) {
+      state.blocks.push({ id: createId(), ...savedBlock, day });
+    }
   }
 
-  for (const day of extraDays) {
-    state.blocks.push({ id: createId(), ...savedBlock, day });
+  if (savedBlock.reminderMinutes !== null) {
+    maybeRequestNotificationPermission();
   }
 
   persist();
@@ -2087,6 +3145,10 @@ blockForm.addEventListener('submit', (event) => {
   let toastMessage;
   if (savedBlock.type === 'examen') {
     toastMessage = wasEditing ? 'Examen actualizado' : 'Examen añadido';
+  } else if (applyToSeries) {
+    toastMessage = `Evento actualizado en ${selectedDays.length} ${
+      selectedDays.length === 1 ? 'día' : 'días'
+    }`;
   } else if (selectedDays.length > 1) {
     toastMessage = wasEditing
       ? `Bloque guardado en ${selectedDays.length} días`
@@ -2099,6 +3161,16 @@ blockForm.addEventListener('submit', (event) => {
 
 deleteBlockBtn.addEventListener('click', () => {
   if (!editingId) return;
+  if (applySeriesCheckbox.checked && editingSeriesInfo) {
+    const seriesId = editingSeriesInfo.seriesId;
+    const count = getSeriesBlocks(seriesId).length;
+    state.blocks = state.blocks.filter((block) => block.seriesId !== seriesId);
+    persist();
+    closeBlockDialog();
+    renderLive();
+    showToast(`Evento eliminado (${count} ${count === 1 ? 'día' : 'días'})`);
+    return;
+  }
   state.blocks = state.blocks.filter((block) => block.id !== editingId);
   persist();
   closeBlockDialog();
@@ -2109,8 +3181,74 @@ deleteBlockBtn.addEventListener('click', () => {
 closeDialogBtn.addEventListener('click', closeBlockDialog);
 cancelBtn.addEventListener('click', closeBlockDialog);
 
+blockActionsContent.addEventListener('click', (event) => {
+  if (event.target.closest('[data-action-close]')) {
+    blockActionsDialog.close();
+    return;
+  }
+  const moveDayButton = event.target.closest('[data-move-day]');
+  if (moveDayButton) {
+    const block = state.blocks.find((item) => item.id === actionBlockId);
+    if (block) moveBlockToDay(block, Number(moveDayButton.dataset.moveDay));
+    blockActionsDialog.close();
+    return;
+  }
+  const actionButton = event.target.closest('[data-block-action]');
+  if (!actionButton) return;
+  const action = actionButton.dataset.blockAction;
+  const block = state.blocks.find((item) => item.id === actionBlockId);
+  if (!block) {
+    blockActionsDialog.close();
+    return;
+  }
+  if (action === 'edit') {
+    blockActionsDialog.close();
+    openBlockDialog({ mode: 'edit', block });
+    return;
+  }
+  if (action === 'duplicate') {
+    duplicateBlockToNextDay(block);
+    blockActionsDialog.close();
+    return;
+  }
+  if (action === 'move') {
+    renderBlockActions('move');
+    return;
+  }
+  if (action === 'back') {
+    renderBlockActions('main');
+    return;
+  }
+  if (action === 'cancel') {
+    blockActionsDialog.close();
+    return;
+  }
+  if (action === 'delete') {
+    blockActionsDialog.close();
+    const confirmed = window.confirm(`¿Eliminar el bloque «${block.title}»?`);
+    if (!confirmed) return;
+    state.blocks = state.blocks.filter((item) => item.id !== block.id);
+    persist();
+    renderLive();
+    showToast('Bloque eliminado');
+  }
+});
+
+blockActionsDialog.addEventListener('click', (event) => {
+  if (event.target === blockActionsDialog) blockActionsDialog.close();
+});
+
+blockActionsDialog.addEventListener('close', () => {
+  actionBlockId = null;
+  blockActionsContent.innerHTML = '';
+});
+
 blockDialog.addEventListener('close', () => {
   editingId = null;
+  editingSeriesInfo = null;
+  editingBlockOriginal = null;
+  applySeriesCheckbox.checked = false;
+  seriesOptions.hidden = true;
   clearFormError();
 });
 
@@ -2148,6 +3286,79 @@ newProfileForm.addEventListener('submit', (event) => {
 
 newProfileName.addEventListener('input', () => {
   if (!profileError.hidden) clearProfileError();
+});
+
+searchInput.addEventListener('input', () => {
+  activeFilterText = searchInput.value.trim();
+  updateFilterUi();
+  if (filterRenderTimer) clearTimeout(filterRenderTimer);
+  filterRenderTimer = window.setTimeout(() => {
+    filterRenderTimer = null;
+    renderLive();
+  }, 150);
+});
+
+filterTypeSelect.addEventListener('change', () => {
+  activeFilterType = filterTypeSelect.value;
+  updateFilterUi();
+  renderLive();
+});
+
+filterSubjectSelect.addEventListener('change', () => {
+  activeFilterSubject = filterSubjectSelect.value;
+  updateFilterUi();
+  renderLive();
+});
+
+clearFiltersBtn.addEventListener('click', () => {
+  resetFilters();
+  renderLive();
+});
+
+subjectsBtn.addEventListener('click', () => {
+  renderSubjectsDialog();
+  if (!subjectsDialog.open) subjectsDialog.showModal();
+});
+
+closeSubjectsDialogBtn.addEventListener('click', () => subjectsDialog.close());
+subjectsDialog.addEventListener('click', (event) => {
+  if (event.target === subjectsDialog) subjectsDialog.close();
+});
+subjectsDialog.addEventListener('close', () => {
+  subjectsList.innerHTML = '';
+});
+
+subjectsList.addEventListener('change', (event) => {
+  const colorInput = event.target.closest('[data-subject-color]');
+  if (colorInput) {
+    const subject = colorInput.dataset.subjectColor;
+    const existing = getSubjectStyle(subject);
+    setSubjectStyle(subject, {
+      color: colorInput.value,
+      tag: existing?.tag || '',
+    });
+    return;
+  }
+  const tagInput = event.target.closest('[data-subject-tag]');
+  if (tagInput) {
+    const subject = tagInput.dataset.subjectTag;
+    const existing = getSubjectStyle(subject);
+    setSubjectStyle(subject, {
+      color: existing?.color || '',
+      tag: tagInput.value,
+    });
+  }
+});
+
+subjectsList.addEventListener('click', (event) => {
+  const resetButton = event.target.closest('[data-subject-reset]');
+  if (!resetButton || resetButton.disabled) return;
+  const subject = resetButton.dataset.subjectReset;
+  if (state.subjectStyles) delete state.subjectStyles[subject];
+  persist();
+  renderSubjectsDialog();
+  renderLive();
+  showToast('Estilo de materia eliminado');
 });
 
 sharePlanBtn.addEventListener('click', openShareDialog);
@@ -2420,9 +3631,12 @@ if ('serviceWorker' in navigator) {
 
 /* ---------- Init ---------- */
 
+applyTheme(getStoredTheme());
 initializeProfiles();
 renderProfileUi();
 renderAutoControls();
 renderLive();
 updateInstallUi();
+updateNotificationUi();
+queueReminderRefresh(0);
 handleSharedHash();
