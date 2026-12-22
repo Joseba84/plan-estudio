@@ -1,0 +1,10 @@
+{
+  "name": "plan-estudio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Planificador semanal de estudio de lunes a viernes con bloques, exámenes y reserva automática de huecos libres.",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
