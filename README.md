@@ -13,6 +13,7 @@ Planificador semanal de estudio de **lunes a domingo**, pensado para organizar c
 - **Exámenes con fecha obligatoria y cuenta atrás** («Hoy», «Mañana», «En 8 días»…). Puedes indicar las horas de estudio objetivo o dejar que se estimen automáticamente según los días que falten.
 - **Plan de estudio por examen:** calcula cuánto tiempo libre tienes antes del examen (franjas de 09:00 a 21:00) y reparte sesiones de 30–60 minutos en esos huecos, evitando clases, actividades, reservas automáticas y otros exámenes. Te dice cuántas horas objetivo hay, cuántas caben, cuándo estudiar y si falta tiempo; las sesiones sugeridas aparecen también en el calendario semanal y en la vista de dos meses.
 - **Persistencia por usuario (perfiles locales):** cada perfil guarda su propio plan, exámenes y ajustes en `localStorage`. Puedes crear, cambiar y eliminar perfiles desde la cabecera; los datos de cada perfil quedan separados en este navegador y siguen ahí al recargar o cerrar la página.
+- **Compartir plan:** botón «Compartir plan» junto al perfil activo. Genera un enlace autocontenido (el plan viaja comprimido en el hash de la URL, sin backend) que se puede copiar o enviar con la hoja nativa de compartir del móvil. Quien lo abre puede importarlo como **perfil nuevo** o **sustituir su plan actual**.
 - **Instalable como app (PWA) en Android e iOS:** incluye `manifest.webmanifest`, iconos, service worker y una sección **«Descargar app»** en la propia web. En Android se instala desde Chrome; en iPhone/iPad desde Safari con «Compartir → Añadir a pantalla de inicio». Funciona sin conexión y se actualiza automáticamente. No requiere tiendas ni genera APK/IPA.
 - **Diseño mobile first**: en móvil la vista semanal usa un selector de días y una agenda vertical táctil (sin scroll horizontal), los botones y formularios están adaptados al tacto y la vista de dos meses usa indicadores compactos. En pantallas grandes se muestra la cuadrícula semanal completa. Incluye impresión del horario y opción de restablecer el plan de ejemplo.
 - **Sin dependencias ni build:** HTML, CSS y JavaScript estáticos, listos para GitHub Pages.
@@ -75,6 +76,16 @@ La web es una PWA instalable:
 - Una vez instalada se abre a pantalla completa, funciona sin conexión (el service worker guarda la app en caché) y recibe las actualizaciones al publicar en GitHub Pages.
 
 No genera APK ni IPA: para publicar en Google Play o App Store habría que empaquetarla con Capacitor y contar con las cuentas de desarrollador y la firma correspondiente.
+
+## Compartir un plan
+
+El botón **«Compartir plan»** (junto al perfil activo) genera un enlace con el plan del perfil actual codificado y comprimido en el hash de la URL (`#plan=...`):
+
+- No usa servidor ni base de datos: el plan viaja dentro del propio enlace.
+- Se puede copiar al portapapeles o abrir la hoja nativa de compartir del dispositivo (`navigator.share`) si está disponible.
+- El enlace incluye el nombre del perfil y el plan (bloques, exámenes y reserva automática); no incluye otros perfiles ni datos de la cuenta.
+- Al abrir el enlace, la app muestra una vista previa y permite **crear un perfil nuevo** con ese plan o **sustituir el plan del perfil activo**, previa confirmación.
+- Los enlaces inválidos o incompletos se rechazan y limpian el hash de la URL.
 
 ## Perfiles y persistencia
 

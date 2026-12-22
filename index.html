@@ -121,20 +121,32 @@
       </header>
 
       <div class="profile-bar">
-        <button
-          type="button"
-          class="profile-current"
-          id="profileMenuBtn"
-          aria-haspopup="dialog"
-          aria-controls="profileDialog"
-        >
-          <span class="profile-avatar" id="profileAvatar" aria-hidden="true">M</span>
-          <span class="profile-current-text">
-            <span class="profile-current-label">Perfil activo</span>
-            <strong id="profileName">Mi plan</strong>
-          </span>
-          <svg class="icon profile-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
-        </button>
+        <div class="profile-bar-main">
+          <button
+            type="button"
+            class="profile-current"
+            id="profileMenuBtn"
+            aria-haspopup="dialog"
+            aria-controls="profileDialog"
+          >
+            <span class="profile-avatar" id="profileAvatar" aria-hidden="true">M</span>
+            <span class="profile-current-text">
+              <span class="profile-current-label">Perfil activo</span>
+              <strong id="profileName">Mi plan</strong>
+            </span>
+            <svg class="icon profile-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </button>
+          <button
+            type="button"
+            class="share-plan-btn"
+            id="sharePlanBtn"
+            aria-label="Compartir plan"
+            title="Compartir el plan del perfil activo"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
+            <span class="share-plan-btn-label">Compartir<span class="share-label-extra"> plan</span></span>
+          </button>
+        </div>
         <span class="profile-note">Cada perfil guarda su propio plan en este navegador</span>
       </div>
 
@@ -560,6 +572,26 @@
           Los perfiles son locales: no sincronizan entre dispositivos ni protegen los datos con
           contraseña.
         </p>
+      </div>
+    </dialog>
+
+    <dialog class="modal share-modal" id="shareDialog" aria-labelledby="shareDialogTitle">
+      <div class="share-modal-body">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow" id="shareDialogEyebrow">Compartir plan</p>
+            <h2 id="shareDialogTitle">Comparte tu plan</h2>
+          </div>
+          <button
+            type="button"
+            class="icon-btn"
+            id="closeShareDialog"
+            aria-label="Cerrar compartir plan"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+          </button>
+        </div>
+        <div id="shareDialogContent"></div>
       </div>
     </dialog>
 

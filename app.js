@@ -8,8 +8,10 @@ import {
   buildStudyPlans,
   clone,
   countdownLabel,
+  decodeSharePayload,
   dayById,
   durationMinutes,
+  encodeSharePayload,
   formatDuration,
   formatTimeRange,
   fromMinutes,
@@ -115,6 +117,12 @@ const profileList = $('#profileList');
 const newProfileForm = $('#newProfileForm');
 const newProfileName = $('#newProfileName');
 const profileError = $('#profileError');
+const sharePlanBtn = $('#sharePlanBtn');
+const shareDialog = $('#shareDialog');
+const shareDialogEyebrow = $('#shareDialogEyebrow');
+const shareDialogTitle = $('#shareDialogTitle');
+const shareDialogContent = $('#shareDialogContent');
+const closeShareDialogBtn = $('#closeShareDialog');
 
 const blockDialog = $('#blockDialog');
 const blockForm = $('#blockForm');
@@ -142,6 +150,9 @@ const saveBtn = $('#saveBtn');
 let editingId = null;
 let toastTimer = null;
 let deferredInstallPrompt = null;
+let pendingSharedPlan = null;
+let shareDialogMode = null;
+let sharedHashRequestId = 0;
 
 let viewMode = 'week'; // 'week' | 'twoMonths'
 let weekStart = startOfWeekDate(new Date());
@@ -1469,6 +1480,268 @@ function deleteProfile(profileId) {
   showToast('Perfil eliminado');
 }
 
+/* ---------- Compartir plan ---------- */
+
+function summarizePlan(planState) {
+  const blocks = Array.isArray(planState?.blocks) ? planState.blocks : [];
+  const exams = blocks.filter((block) => block.type === 'examen').length;
+  return { blocks: blocks.length, exams };
+}
+
+function buildShareUrl(payload) {
+  const url = new URL(window.location.href);
+  url.hash = `plan=${payload}`;
+  return url.href;
+}
+
+function clearShareHash() {
+  if (!window.location.hash.startsWith('#plan=')) return;
+  try {
+    const url = new URL(window.location.href);
+    url.hash = '';
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    // Si no se puede limpiar el hash, se ignora.
+  }
+}
+
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Se intenta el método clásico como alternativa.
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const copied = document.execCommand('copy');
+    textarea.remove();
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
+function renderShareDialogShare(profile, url) {
+  shareDialogMode = 'share';
+  shareDialogEyebrow.textContent = 'Compartir plan';
+  shareDialogTitle.textContent = 'Comparte tu plan';
+  const stats = summarizePlan(state);
+  const canNativeShare = typeof navigator.share === 'function';
+
+  shareDialogContent.innerHTML = `
+    <div class="share-profile-line">
+      <span class="profile-avatar" aria-hidden="true">${escapeHtml(profileInitial(profile.name))}</span>
+      <div>
+        <strong>${escapeHtml(profile.name)}</strong>
+        <span class="share-profile-meta">${stats.blocks} ${stats.blocks === 1 ? 'bloque' : 'bloques'} · ${stats.exams} ${stats.exams === 1 ? 'examen' : 'exámenes'}</span>
+      </div>
+    </div>
+    <label class="field">
+      <span class="field-label">Enlace para compartir</span>
+      <input
+        type="text"
+        id="shareLinkInput"
+        class="share-link-input"
+        readonly
+        value="${escapeHtml(url)}"
+        aria-label="Enlace para compartir el plan"
+      />
+    </label>
+    <div class="share-actions">
+      <button type="button" class="btn btn-primary" data-share-action="copy">
+        <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
+        Copiar enlace
+      </button>
+      ${
+        canNativeShare
+          ? `<button type="button" class="btn btn-ghost" data-share-action="native">
+              <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
+              Compartir…
+            </button>`
+          : ''
+      }
+    </div>
+    <p class="share-status" id="shareStatus" role="status" aria-live="polite"></p>
+    <p class="share-note">
+      El enlace contiene una copia codificada de este plan y el nombre del perfil
+      (${escapeHtml(profile.name)}). No incluye tus otros perfiles ni datos de la cuenta.
+      Cualquiera que tenga el enlace puede importarlo.
+    </p>`;
+}
+
+function renderShareDialogImport(shared) {
+  shareDialogMode = 'import';
+  shareDialogEyebrow.textContent = 'Plan compartido';
+  shareDialogTitle.textContent = 'Te han compartido un plan';
+  const stats = summarizePlan(shared.state);
+  const current = getActiveProfile();
+
+  shareDialogContent.innerHTML = `
+    <div class="share-profile-line">
+      <span class="profile-avatar" aria-hidden="true">${escapeHtml(profileInitial(shared.profileName))}</span>
+      <div>
+        <strong>${escapeHtml(shared.profileName)}</strong>
+        <span class="share-profile-meta">Plan compartido</span>
+      </div>
+    </div>
+    <div class="share-import-summary">
+      <div class="share-stat">
+        <strong>${stats.blocks}</strong>
+        <span>bloques</span>
+      </div>
+      <div class="share-stat">
+        <strong>${stats.exams}</strong>
+        <span>exámenes</span>
+      </div>
+      <div class="share-stat">
+        <strong>${shared.state.autoStudy?.enabled ? 'Sí' : 'No'}</strong>
+        <span>reserva auto</span>
+      </div>
+    </div>
+    <p class="share-import-text">
+      Puedes guardar este plan en un perfil nuevo (recomendado) o sustituir el plan del
+      perfil activo «${escapeHtml(current.name)}». Se importarán los bloques y la
+      configuración de reserva automática.
+    </p>
+    <div class="share-import-actions">
+      <button type="button" class="btn btn-primary" data-share-action="import-new">
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+        Crear perfil nuevo con este plan
+      </button>
+      <button type="button" class="btn btn-ghost" data-share-action="import-overwrite">
+        Sustituir el plan de «${escapeHtml(current.name)}»
+      </button>
+      <button type="button" class="btn btn-ghost" data-share-action="import-cancel">
+        Cancelar
+      </button>
+    </div>`;
+}
+
+function setShareStatus(message, tone = '') {
+  const status = $('#shareStatus');
+  if (!status) return;
+  status.textContent = message;
+  status.className = `share-status${tone ? ` is-${tone}` : ''}`;
+}
+
+async function openShareDialog() {
+  const profile = getActiveProfile();
+  if (!profile) return;
+  try {
+    const payload = await encodeSharePayload(profile.name, state);
+    const url = buildShareUrl(payload);
+    renderShareDialogShare(profile, url);
+    if (!shareDialog.open) shareDialog.showModal();
+  } catch {
+    showToast('No se pudo preparar el enlace para compartir');
+  }
+}
+
+function uniqueSharedProfileName(baseName) {
+  const cleanBase = normalizeProfileName(baseName) || 'Plan compartido';
+  const lower = (value) => value.toLocaleLowerCase('es');
+  if (!profiles.some((profile) => lower(profile.name) === lower(cleanBase))) {
+    return cleanBase;
+  }
+  for (let index = 2; index < 100; index += 1) {
+    const suffix = ` (${index})`;
+    const candidate = normalizeProfileName(
+      cleanBase.slice(0, 24 - suffix.length) + suffix,
+    );
+    if (!profiles.some((profile) => lower(profile.name) === lower(candidate))) {
+      return candidate;
+    }
+  }
+  return normalizeProfileName(`Compartido ${Date.now().toString().slice(-4)}`);
+}
+
+function finishSharedImport() {
+  pendingSharedPlan = null;
+  clearShareHash();
+  shareDialogMode = 'done';
+  if (shareDialog.open) shareDialog.close();
+}
+
+function closeShareDialog() {
+  if (shareDialogMode === 'import') {
+    pendingSharedPlan = null;
+    clearShareHash();
+  }
+  if (shareDialog.open) shareDialog.close();
+}
+
+function importSharedPlanAsNewProfile() {
+  if (!pendingSharedPlan) return;
+  persist();
+  const name = uniqueSharedProfileName(pendingSharedPlan.profileName);
+  const id = generateProfileId();
+  profiles.push({ id, name, createdAt: new Date().toISOString() });
+  saveProfileState(id, normalizeState(clone(pendingSharedPlan.state)));
+  saveProfiles();
+
+  activeProfileId = id;
+  saveActiveProfileId();
+  state = loadProfileState(id);
+  resetPlannerViewToToday();
+  renderProfileUi();
+  renderAutoControls();
+  renderLive();
+  finishSharedImport();
+  showToast(`Plan importado en el perfil «${name}»`);
+}
+
+function importSharedPlanOverwriteCurrent() {
+  if (!pendingSharedPlan) return;
+  const current = getActiveProfile();
+  const confirmed = window.confirm(
+    `¿Sustituir el plan del perfil «${current.name}» por el plan compartido? Se perderán los bloques y ajustes actuales de este perfil.`,
+  );
+  if (!confirmed) return;
+
+  state = normalizeState(clone(pendingSharedPlan.state));
+  resetPlannerViewToToday();
+  persist();
+  renderAutoControls();
+  renderLive();
+  finishSharedImport();
+  showToast('Plan importado en el perfil actual');
+}
+
+async function handleSharedHash() {
+  const rawHash = window.location.hash.slice(1);
+  if (!rawHash) return;
+  const params = new URLSearchParams(rawHash);
+  const payload = params.get('plan');
+  if (!payload) return;
+  if (shareDialog.open) return;
+
+  const requestId = ++sharedHashRequestId;
+  try {
+    const shared = await decodeSharePayload(payload);
+    if (requestId !== sharedHashRequestId) return;
+    const currentPayload = new URLSearchParams(
+      window.location.hash.slice(1),
+    ).get('plan');
+    if (currentPayload !== payload) return;
+    pendingSharedPlan = shared;
+    renderShareDialogImport(shared);
+    if (!shareDialog.open) shareDialog.showModal();
+  } catch {
+    if (requestId !== sharedHashRequestId) return;
+    clearShareHash();
+    showToast('El enlace del plan no es válido o está incompleto');
+  }
+}
+
 /* ---------- Event listeners ---------- */
 
 calendar.addEventListener('click', (event) => {
@@ -1876,6 +2149,90 @@ newProfileName.addEventListener('input', () => {
   if (!profileError.hidden) clearProfileError();
 });
 
+sharePlanBtn.addEventListener('click', openShareDialog);
+closeShareDialogBtn.addEventListener('click', closeShareDialog);
+shareDialog.addEventListener('click', (event) => {
+  if (event.target === shareDialog) closeShareDialog();
+});
+shareDialog.addEventListener('close', () => {
+  if (shareDialog.open) return;
+  if (shareDialogMode === 'import') {
+    pendingSharedPlan = null;
+    clearShareHash();
+  }
+  shareDialogMode = null;
+  shareDialogContent.innerHTML = '';
+});
+shareDialogContent.addEventListener('click', async (event) => {
+  if (event.target.id === 'shareLinkInput') {
+    event.target.select();
+    return;
+  }
+  const button = event.target.closest('[data-share-action]');
+  if (!button) return;
+  const action = button.dataset.shareAction;
+
+  if (action === 'copy') {
+    const url = $('#shareLinkInput')?.value || '';
+    const copied = await copyTextToClipboard(url);
+    setShareStatus(
+      copied
+        ? 'Enlace copiado al portapapeles.'
+        : 'No se pudo copiar. Selecciona el enlace y cópialo manualmente.',
+      copied ? 'ok' : 'error',
+    );
+    if (copied) showToast('Enlace copiado');
+    return;
+  }
+
+  if (action === 'native') {
+    const url = $('#shareLinkInput')?.value || '';
+    if (!url) return;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Plan de Estudio',
+          text: `Plan de estudio de ${getActiveProfile().name}`,
+          url,
+        });
+        setShareStatus('Plan compartido.', 'ok');
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        const copied = await copyTextToClipboard(url);
+        setShareStatus(
+          copied
+            ? 'No se pudo abrir el menú de compartir; enlace copiado.'
+            : 'No se pudo compartir el enlace.',
+          copied ? 'ok' : 'error',
+        );
+      }
+    } else {
+      const copied = await copyTextToClipboard(url);
+      setShareStatus(
+        copied ? 'Enlace copiado al portapapeles.' : 'No se pudo compartir el enlace.',
+        copied ? 'ok' : 'error',
+      );
+    }
+    return;
+  }
+
+  if (action === 'import-new') {
+    importSharedPlanAsNewProfile();
+    return;
+  }
+  if (action === 'import-overwrite') {
+    importSharedPlanOverwriteCurrent();
+    return;
+  }
+  if (action === 'import-cancel') {
+    closeShareDialog();
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  if (window.location.hash.startsWith('#plan=')) handleSharedHash();
+});
+
 window.addEventListener('storage', (event) => {
   if (event.key === null) {
     initializeProfiles();
@@ -2067,3 +2424,4 @@ renderProfileUi();
 renderAutoControls();
 renderLive();
 updateInstallUi();
+handleSharedHash();

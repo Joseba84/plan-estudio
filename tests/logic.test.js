@@ -9,7 +9,9 @@ import {
   clone,
   countdownLabel,
   daysUntil,
+  decodeSharePayload,
   durationMinutes,
+  encodeSharePayload,
   estimateStudyHours,
   formatDuration,
   freeGapsForDay,
@@ -604,4 +606,75 @@ test('buildStudyPlans handles past, today, undated and multiple exams without ov
   assert.equal(estimateStudyHours(1), 2);
   assert.equal(estimateStudyHours(30), 8);
   assert.equal(PLAN_WINDOW.start, '09:00');
+});
+
+test('share payload round-trips a plan with profile name, accents and dates', async () => {
+  const sharedState = {
+    blocks: [
+      {
+        id: 'clase-1',
+        title: 'Clase de Física — repaso',
+        type: 'clase',
+        subject: 'Física',
+        day: 2,
+        start: '16:00',
+        end: '17:30',
+        location: 'Academia Ñ',
+        notes: 'Traer ejercicios',
+        date: '',
+        studyHours: null,
+      },
+      {
+        id: 'examen-1',
+        title: 'Examen de Historia',
+        type: 'examen',
+        subject: 'Historia',
+        day: 5,
+        start: '09:00',
+        end: '10:30',
+        location: 'Aula 3',
+        notes: '',
+        date: '2027-01-15',
+        studyHours: 4.5,
+      },
+    ],
+    autoStudy: {
+      enabled: true,
+      subject: 'Matemáticas',
+      days: [1, 3, 5, 7],
+      start: '15:00',
+      end: '17:00',
+    },
+  };
+
+  const payload = await encodeSharePayload('Perfil de Ana', sharedState);
+  assert.equal(payload.includes('+'), false);
+  assert.equal(payload.includes('/'), false);
+  assert.equal(payload.includes('='), false);
+  assert.match(payload, /^[uz]\./);
+
+  const decoded = await decodeSharePayload(payload);
+  assert.equal(decoded.profileName, 'Perfil de Ana');
+  assert.deepEqual(decoded.state, normalizeState(sharedState));
+});
+
+test('share payload handles empty plans and rejects invalid payloads', async () => {
+  const emptyState = { blocks: [], autoStudy: { ...DEFAULT_STATE.autoStudy, enabled: false } };
+  const payload = await encodeSharePayload('  Plan vacío  ', emptyState);
+  const decoded = await decodeSharePayload(payload);
+  assert.equal(decoded.profileName, 'Plan vacío');
+  assert.deepEqual(decoded.state.blocks, []);
+  assert.equal(decoded.state.autoStudy.enabled, false);
+
+  const longName = await encodeSharePayload('x'.repeat(60), emptyState);
+  assert.equal((await decodeSharePayload(longName)).profileName.length, 24);
+
+  await assert.rejects(() => decodeSharePayload(''), /inválido/);
+  await assert.rejects(() => decodeSharePayload('u.'), /inválido/);
+  await assert.rejects(() => decodeSharePayload('x.abc'), /soportado/);
+  await assert.rejects(() => decodeSharePayload('u.%%%'), /inválido/);
+  await assert.rejects(
+    () => decodeSharePayload('u.' + Buffer.from('{"v":2}').toString('base64url')),
+    /inválido/,
+  );
 });
