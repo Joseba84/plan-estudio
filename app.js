@@ -65,7 +65,9 @@ import {
   encodeSharePayload,
 } from './sharing.js';
 
-const HOUR_PX = 60; // Keep in sync with --hour-height in styles.css
+const BASE_HOUR_PX = 60; // Keep in sync with base --hour-height in styles.css
+let currentHourPx = BASE_HOUR_PX;
+let blockResizeInProgress = false;
 
 const TYPE_ICONS = {
   clase: 'i-grad',
@@ -257,6 +259,31 @@ function isMobileLayout() {
   return window.matchMedia('(max-width: 920px)').matches;
 }
 
+function isElementVisible(el) {
+  if (!el || !el.isConnected) return false;
+  if (el.hidden || el.closest('[hidden]')) return false;
+  const closedDetails = el.closest('details:not([open])');
+  if (closedDetails && !el.closest('summary')) return false;
+  const styles = getComputedStyle(el);
+  if (styles.display === 'none' || styles.visibility === 'hidden') return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+// The browser blurs focus before the breakpoint media query handler runs when
+// the media query hides the focused node, so remember the last focused node.
+let lastFocusedElement = null;
+document.addEventListener('focusin', (event) => {
+  lastFocusedElement = event.target instanceof Element ? event.target : null;
+});
+document.addEventListener(
+  'pointerdown',
+  () => {
+    lastFocusedElement = null;
+  },
+  true,
+);
+
 // The mobile layout keeps DOM order equal to visual order: title, toolbar,
 // calendar, summary, filters and help. Legend and hint fold into «Tipos y ayuda»
 // and the summary/filters move after the calendar without recreating nodes.
@@ -265,6 +292,14 @@ let lastMobileLayout = null;
 function syncResponsiveChrome() {
   const mobile = isMobileLayout();
   const changed = mobile !== lastMobileLayout;
+  const active = document.activeElement;
+  const focused =
+    active && active !== document.body && active !== document.documentElement
+      ? active
+      : lastFocusedElement?.isConnected
+        ? lastFocusedElement
+        : null;
+  const hadFocus = Boolean(focused);
   if (mobile && typesHelpBody) {
     if (legend?.parentElement !== typesHelpBody || plannerHint?.parentElement !== typesHelpBody) {
       typesHelpBody.append(legend, plannerHint);
@@ -293,6 +328,17 @@ function syncResponsiveChrome() {
     if (filtersDetails) filtersDetails.open = !mobile;
     if (typesHelp) typesHelp.open = false;
     lastMobileLayout = mobile;
+  }
+  // Moving a node drops focus to BODY; restore it, or its visible filters
+  // counterpart when the disclosure summary/field changes visibility.
+  if (hadFocus) {
+    let target = focused;
+    if (!isElementVisible(target) && filtersWrap?.contains(target)) {
+      target = mobile ? filtersWrap.querySelector('.filters-summary') : searchInput;
+    }
+    if (target && target !== document.activeElement && isElementVisible(target)) {
+      target.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -721,7 +767,7 @@ function syncMonthsScrollHint() {
 }
 
 function renderBlock(block, range) {
-  const pxPerMinute = HOUR_PX / 60;
+  const pxPerMinute = currentHourPx / 60;
   const start = toMinutes(block.start);
   const rangeStart = range.startHour * 60;
   const top = (start - rangeStart) * pxPerMinute;
@@ -793,6 +839,7 @@ function renderBlock(block, range) {
       data-plan-key="${escapeHtml(planKey)}"
       data-exam-id="${escapeHtml(block.examId || '')}"
       data-date="${occurrenceDate}"
+      data-minutes="${minutes}"
       ${customSubject ? 'data-subject="true"' : ''}
       style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns};${subjectVars}"
       aria-label="${escapeHtml(ariaLabel)}"
@@ -809,13 +856,10 @@ function renderBlock(block, range) {
     </button>`;
 }
 
-function renderWeekCalendar(ctx) {
+function buildWeekCalendarHtml(ctx) {
   const { weekData } = ctx;
   const { weekDates, blocksByDate, range, todayISO } = weekData;
   lastWeekRange = range;
-  const totalHours = range.endHour - range.startHour;
-  calendar.style.setProperty('--total-hours', String(totalHours));
-
   let html = '<div class="calendar-head"><div class="gutter-head" aria-hidden="true"></div>';
 
   for (const dateISO of weekDates) {
@@ -839,7 +883,7 @@ function renderWeekCalendar(ctx) {
   html += '<div class="time-gutter" aria-hidden="true">';
 
   for (let hour = range.startHour; hour <= range.endHour; hour += 1) {
-    const top = (hour - range.startHour) * HOUR_PX;
+    const top = (hour - range.startHour) * currentHourPx;
     let positionClass = '';
     if (hour === range.startHour) positionClass = ' time-label--first';
     else if (hour === range.endHour) positionClass = ' time-label--last';
@@ -866,7 +910,75 @@ function renderWeekCalendar(ctx) {
   }
 
   html += '</div>';
-  calendar.innerHTML = html;
+  return html;
+}
+
+// One vertical scale for the whole week keeps every block aligned with its
+// hour and tall enough for its wrapped text, so contiguous blocks never
+// overlap at 100 % or 200 % text size.
+function syncWeekHourScale() {
+  let needed = BASE_HOUR_PX;
+  for (const el of calendar.querySelectorAll('.block')) {
+    const minutes = Number(el.dataset.minutes);
+    if (!Number.isFinite(minutes) || minutes <= 0) continue;
+    const height = el.getBoundingClientRect().height;
+    if (height > 0) needed = Math.max(needed, Math.ceil((height * 60) / minutes));
+  }
+  return needed;
+}
+
+let lastWeekCalendarCtx = null;
+let weekScaleObserver = null;
+let weekScaleFrame = 0;
+
+function clearWeekScaleObserver() {
+  if (weekScaleObserver) weekScaleObserver.disconnect();
+  if (weekScaleFrame) cancelAnimationFrame(weekScaleFrame);
+  weekScaleFrame = 0;
+  lastWeekCalendarCtx = null;
+}
+
+// Text size (root font-size zoom) or a narrower column can grow a block after
+// rendering; observe blocks and rescale the grid before they overlap.
+function observeWeekScale() {
+  if (typeof ResizeObserver !== 'function') return;
+  if (!weekScaleObserver) {
+    weekScaleObserver = new ResizeObserver(() => {
+      if (blockResizeInProgress || !lastWeekCalendarCtx || weekScaleFrame) return;
+      if (syncWeekHourScale() <= currentHourPx) return;
+      weekScaleFrame = requestAnimationFrame(() => {
+        weekScaleFrame = 0;
+        if (blockResizeInProgress || !lastWeekCalendarCtx) return;
+        const focusedBlockId = calendar.contains(document.activeElement)
+          ? document.activeElement.dataset.blockId
+          : null;
+        renderWeekCalendar(lastWeekCalendarCtx);
+        if (focusedBlockId) restoreCalendarFocus(focusedBlockId);
+      });
+    });
+  }
+  weekScaleObserver.disconnect();
+  for (const el of calendar.querySelectorAll('.block')) weekScaleObserver.observe(el);
+}
+
+function renderWeekCalendar(ctx) {
+  const { weekData } = ctx;
+  const { range } = weekData;
+  lastWeekCalendarCtx = ctx;
+  lastWeekRange = range;
+  const totalHours = range.endHour - range.startHour;
+  calendar.style.setProperty('--total-hours', String(totalHours));
+
+  let hourPx = BASE_HOUR_PX;
+  for (let pass = 0; pass < 3; pass += 1) {
+    currentHourPx = hourPx;
+    calendar.style.setProperty('--hour-height', `${hourPx}px`);
+    calendar.innerHTML = buildWeekCalendarHtml(ctx);
+    const needed = syncWeekHourScale();
+    if (needed <= hourPx) break;
+    hourPx = needed;
+  }
+  observeWeekScale();
 }
 
 function renderMonthsView(ctx) {
@@ -1160,11 +1272,16 @@ function renderCalendar(ctx) {
   calendar.classList.toggle('calendar--months', viewMode === 'twoMonths');
   calendar.classList.toggle('calendar--mobile', isMobile && viewMode === 'week');
   if (viewMode === 'twoMonths') {
+    clearWeekScaleObserver();
+    calendar.style.removeProperty('--total-hours');
+    calendar.style.removeProperty('--hour-height');
     renderMonthsView(ctx);
     return;
   }
   if (isMobile) {
+    clearWeekScaleObserver();
     calendar.style.removeProperty('--total-hours');
+    calendar.style.removeProperty('--hour-height');
     renderMobileWeekCalendar(ctx);
     return;
   }
@@ -2805,6 +2922,7 @@ function startBlockResize(event, block, blockEl) {
     if (!active && Math.abs(moveEvent.clientY - startY) < 3) return;
     if (!active) {
       active = true;
+      blockResizeInProgress = true;
       blockEl.classList.add('is-dragging');
       document.body.classList.add('is-dragging-block');
       ghost = document.createElement('div');
@@ -2818,7 +2936,7 @@ function startBlockResize(event, block, blockEl) {
       startMinutes + 15,
       Math.min(maxEnd, range.startHour * 60 + snapped),
     );
-    const height = Math.max((newEnd - startMinutes) * (HOUR_PX / 60), 22);
+    const height = Math.max((newEnd - startMinutes) * (currentHourPx / 60), 22);
     blockEl.style.setProperty('--height', String(height));
     ghost.textContent = `${block.start} – ${fromMinutes(newEnd)}`;
     ghost.style.left = `${moveEvent.clientX}px`;
@@ -2829,6 +2947,7 @@ function startBlockResize(event, block, blockEl) {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
+    blockResizeInProgress = false;
     blockEl.classList.remove('is-dragging');
     document.body.classList.remove('is-dragging-block');
     if (ghost) {

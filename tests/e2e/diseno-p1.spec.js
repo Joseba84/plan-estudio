@@ -106,6 +106,45 @@ async function seedFiveSubjectStyles(page) {
   await page.reload({ waitUntil: 'networkidle' });
 }
 
+// Three contiguous blocks on Monday plus a 90-minute block followed by a
+// 30-minute one on Tuesday, long enough to wrap at 100 % and 200 % text size.
+async function seedContiguousBlocks(page) {
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    const mk = (id, title, type, day, start, end, subject, location) => ({
+      id,
+      title,
+      type,
+      subject,
+      day,
+      start,
+      end,
+      location,
+      notes: '',
+      date: '',
+      studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
+      ...(type === 'examen' ? { studyPlan: false } : {}),
+    });
+    data.autoStudy.enabled = false;
+    data.blocks = [
+      mk('r1', 'Clase particular', 'clase', 1, '09:00', '10:00', 'Matemáticas', 'Aula 2B'),
+      mk('r2', 'Física', 'clase', 1, '10:00', '11:00', 'Física', 'Laboratorio'),
+      mk('r3', 'Historia', 'estudio', 1, '11:00', '12:00', 'Historia', 'Biblioteca'),
+      mk('r4', 'Clase particular', 'clase', 2, '09:00', '10:30', 'Matemáticas', 'Aula 2B'),
+      mk('r5', 'Examen corto', 'examen', 2, '10:30', '11:00', 'Física', ''),
+    ];
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+}
+
 test('P1-1 móvil: primer bloque u onboarding completos y 320 con tira y día visibles', async ({ page }) => {
   for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
@@ -1011,4 +1050,135 @@ test('P1-4 breakpoint 920: agenda móvil en tablet/horizontal y escritorio en 12
   expect(desktop.overflow).toBeLessThanOrEqual(0);
   expect(desktop.sidebarLeft).toBeGreaterThanOrEqual(desktop.plannerRight - 0.5);
   expect(Math.abs(desktop.sidebarTop - desktop.plannerTop)).toBeLessThanOrEqual(2);
+});
+
+test('P1-3 bloques contiguos del mismo día: sin solape ni recorte al 100 % y al 200 %', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+  await seedContiguousBlocks(page);
+  await expect(page.locator('[data-block-id="r1"]')).toBeVisible();
+
+  const readBlocks = () =>
+    page.evaluate(() => {
+      const blocks = [...document.querySelectorAll('.day-col .block')].map((el) => {
+        const rect = el.getBoundingClientRect();
+        const children = [...el.querySelectorAll('.block-head, .block-title, .block-time, .block-meta')]
+          .filter((child) => getComputedStyle(child).display !== 'none');
+        return {
+          id: el.dataset.blockId,
+          title: el.querySelector('.block-title')?.textContent.trim() || '',
+          day: el.closest('.day-col')?.dataset.day || '',
+          block: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+          childOut: children.some((child) => {
+            const childRect = child.getBoundingClientRect();
+            return (
+              childRect.top < rect.top - 0.5 ||
+              childRect.bottom > rect.bottom + 0.5 ||
+              childRect.left < rect.left - 0.5 ||
+              childRect.right > rect.right + 0.5
+            );
+          }),
+          titleClipped: children.some((child) =>
+            ['hidden', 'clip'].includes(getComputedStyle(child).overflowY),
+          ),
+        };
+      });
+      return {
+        blocks,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+
+  const assertNoOverlapOrClip = async (label) => {
+    const { blocks, overflow } = await readBlocks();
+    expect(overflow, `${label}: overflow horizontal`).toBeLessThanOrEqual(0);
+    const ids = blocks.map((block) => block.id);
+    for (const id of ['r1', 'r2', 'r3', 'r4', 'r5']) {
+      expect(ids, `${label}: falta el bloque ${id}`).toContain(id);
+    }
+    for (let i = 0; i < blocks.length; i += 1) {
+      const a = blocks[i];
+      expect(a.scrollHeight, `${label}: «${a.title}» recortado`).toBeLessThanOrEqual(
+        a.clientHeight + 1,
+      );
+      expect(a.childOut, `${label}: texto de «${a.title}» fuera del bloque`).toBe(false);
+      expect(a.titleClipped, `${label}: título de «${a.title}» recortado`).toBe(false);
+      for (let j = i + 1; j < blocks.length; j += 1) {
+        const b = blocks[j];
+        if (a.day !== b.day) continue;
+        const overlapX = Math.min(a.block.right, b.block.right) - Math.max(a.block.left, b.block.left);
+        const overlapY = Math.min(a.block.bottom, b.block.bottom) - Math.max(a.block.top, b.block.top);
+        expect(
+          overlapX > 1 && overlapY > 1,
+          `${label}: «${a.title}» y «${b.title}» se solapan ${overlapX.toFixed(1)}×${overlapY.toFixed(1)} px`,
+        ).toBe(false);
+      }
+    }
+    const byId = Object.fromEntries(blocks.map((block) => [block.id, block]));
+    expect(byId.r1.block.bottom, `${label}: r1/r2 contiguos`).toBeLessThanOrEqual(
+      byId.r2.block.top + 0.5,
+    );
+    expect(byId.r2.block.bottom, `${label}: r2/r3 contiguos`).toBeLessThanOrEqual(
+      byId.r3.block.top + 0.5,
+    );
+    expect(byId.r4.block.bottom, `${label}: r4/r5 contiguos`).toBeLessThanOrEqual(
+      byId.r5.block.top + 0.5,
+    );
+  };
+
+  await assertNoOverlapOrClip('100 %');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.waitForFunction(() => {
+    const blocks = [...document.querySelectorAll('.day-col .block')];
+    for (let i = 0; i < blocks.length; i += 1) {
+      const a = blocks[i];
+      const aRect = a.getBoundingClientRect();
+      for (let j = i + 1; j < blocks.length; j += 1) {
+        const b = blocks[j];
+        if (a.closest('.day-col') === b.closest('.day-col')) {
+          const bRect = b.getBoundingClientRect();
+          const overlapX = Math.min(aRect.right, bRect.right) - Math.max(aRect.left, bRect.left);
+          const overlapY = Math.min(aRect.bottom, bRect.bottom) - Math.max(aRect.top, bRect.top);
+          if (overlapX > 1 && overlapY > 1) return false;
+        }
+      }
+    }
+    return true;
+  });
+  await assertNoOverlapOrClip('200 %');
+});
+
+test('P1-4 foco al cruzar 920: filtros y búsqueda conservan foco y valor', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+
+  await page.locator('.filters-summary').focus();
+  await expect(page.locator('.filters-summary')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await expect(page.locator('#filtersDetails')).toHaveAttribute('open', '');
+
+  await page.locator('#searchInput').fill('Historia');
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await page.waitForTimeout(250);
+  await page.locator('.filters-summary').evaluate((el) => el.focus());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.filters-summary')).toBeFocused();
+  await expect(page.locator('#searchInput')).toHaveValue('Historia');
+  await expect(page.locator('#filtersDetails')).not.toHaveAttribute('open', '');
+
+  await page.locator('.filters-summary').click();
+  await page.locator('#searchInput').focus();
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await expect(page.locator('#searchInput')).toHaveValue('Historia');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.filters-summary')).toBeFocused();
+  await expect(page.locator('#searchInput')).toHaveValue('Historia');
 });
