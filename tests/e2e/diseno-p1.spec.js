@@ -1491,21 +1491,36 @@ test('P1-4 .card-head: switch y contadores comparten fila con el título en layo
   }
 });
 
-test('P1-4 foco al cruzar 920: filtros y búsqueda conservan foco y valor', async ({ page }) => {
+test('P1-4 foco al cruzar 920: filtros, búsqueda y tipos conservan foco y valor', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await freshPage(page);
+
+  // Wait for the viewport, the matchMedia breakpoint and the synced chrome
+  // state before moving on; rapid back-to-back resizes can coalesce events.
+  const settleBreakpoint = async (mobile) => {
+    await page.waitForFunction(
+      (isMobile) =>
+        window.matchMedia('(max-width: 920px)').matches === isMobile &&
+        document.querySelector('#filtersDetails').open === !isMobile,
+      mobile,
+    );
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+  };
 
   await page.locator('.filters-summary').focus();
   await expect(page.locator('.filters-summary')).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 800 });
+  await settleBreakpoint(false);
   await expect(page.locator('#searchInput')).toBeFocused();
   await expect(page.locator('#filtersDetails')).toHaveAttribute('open', '');
 
   await page.locator('#searchInput').fill('Historia');
   await expect(page.locator('#searchInput')).toBeFocused();
   await page.waitForTimeout(250);
-  await page.locator('.filters-summary').evaluate((el) => el.focus());
   await page.setViewportSize({ width: 390, height: 844 });
+  await settleBreakpoint(true);
   await expect(page.locator('.filters-summary')).toBeFocused();
   await expect(page.locator('#searchInput')).toHaveValue('Historia');
   await expect(page.locator('#filtersDetails')).not.toHaveAttribute('open', '');
@@ -1514,10 +1529,32 @@ test('P1-4 foco al cruzar 920: filtros y búsqueda conservan foco y valor', asyn
   await page.locator('#searchInput').focus();
   await expect(page.locator('#searchInput')).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 800 });
+  await settleBreakpoint(false);
   await expect(page.locator('#searchInput')).toBeFocused();
   await expect(page.locator('#searchInput')).toHaveValue('Historia');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await settleBreakpoint(true);
   await expect(page.locator('.filters-summary')).toBeFocused();
   await expect(page.locator('#searchInput')).toHaveValue('Historia');
+
+  // «Tipos y ayuda» is hidden on desktop: focus moves to a visible control.
+  await page.locator('.types-help-summary').focus();
+  await expect(page.locator('.types-help-summary')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await settleBreakpoint(false);
+  await expect(page.locator('#searchInput')).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settleBreakpoint(true);
+  await expect(page.locator('.filters-summary')).toBeFocused();
+  await page.locator('.types-help-summary').focus();
+  await expect(page.locator('.types-help-summary')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#typesHelp')).toHaveAttribute('open', '');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await settleBreakpoint(false);
+  await expect(page.locator('#searchInput')).toBeFocused();
+  await expect(page.locator('#typesHelp')).not.toHaveAttribute('open', '');
 });

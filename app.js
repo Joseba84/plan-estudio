@@ -329,12 +329,16 @@ function syncResponsiveChrome() {
     if (typesHelp) typesHelp.open = false;
     lastMobileLayout = mobile;
   }
-  // Moving a node drops focus to BODY; restore it, or its visible filters
-  // counterpart when the disclosure summary/field changes visibility.
+  // Moving a node drops focus to BODY; restore it, or its visible filters or
+  // types-help counterpart when the disclosure summary/field changes visibility.
   if (hadFocus) {
     let target = focused;
-    if (!isElementVisible(target) && filtersWrap?.contains(target)) {
-      target = mobile ? filtersWrap.querySelector('.filters-summary') : searchInput;
+    if (!isElementVisible(target)) {
+      if (filtersWrap?.contains(target)) {
+        target = mobile ? filtersWrap.querySelector('.filters-summary') : searchInput;
+      } else if (typesHelp?.contains(target)) {
+        target = mobile ? typesHelp.querySelector('.types-help-summary') : searchInput;
+      }
     }
     if (target && target !== document.activeElement && isElementVisible(target)) {
       target.focus({ preventScroll: true });
