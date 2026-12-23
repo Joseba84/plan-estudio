@@ -4855,6 +4855,47 @@ body.is-dragging-block * {
     flex: 1 1 100%;
   }
 
+  .profile-modal-body,
+  .share-modal-body,
+  .subjects-modal-body,
+  .guide-modal-body {
+    padding: 12px 10px;
+  }
+
+  .modal-head {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .modal-head > div {
+    flex: 1 1 100%;
+  }
+
+  .modal-head .icon-btn {
+    margin-left: auto;
+  }
+
+  .modal-head h2 {
+    font-size: var(--text-lg);
+  }
+
+  .profile-row {
+    flex-wrap: wrap;
+  }
+
+  .profile-select-btn {
+    flex: 1 1 100%;
+  }
+
+  .profile-row-info {
+    flex: 1 1 4.5rem;
+  }
+
+  .profile-delete-btn {
+    margin-left: auto;
+  }
+
   .mobile-day-strip {
     gap: 3px;
   }
