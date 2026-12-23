@@ -1917,7 +1917,7 @@ svg.svg-sprite {
 }
 
 .profile-modal {
-  width: min(460px, calc(100vw - 32px));
+  width: min(460px, calc(100% - 32px));
 }
 
 .profile-modal-body {
@@ -1969,8 +1969,9 @@ svg.svg-sprite {
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   padding: 5px 6px;
   border: none;
   border-radius: 9px;
@@ -2010,7 +2011,8 @@ svg.svg-sprite {
 }
 
 .profile-active-badge {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
   padding: 3px 7px;
   border-radius: 999px;
   background: var(--primary);
@@ -2069,7 +2071,7 @@ svg.svg-sprite {
 /* ---------- Share plan dialog ---------- */
 
 .share-modal {
-  width: min(500px, calc(100vw - 32px));
+  width: min(500px, calc(100% - 32px));
 }
 
 .share-modal-body {
@@ -2085,6 +2087,10 @@ svg.svg-sprite {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-2);
+}
+
+.share-profile-line > div {
+  min-width: 0;
 }
 
 .share-profile-meta {
@@ -2147,7 +2153,7 @@ svg.svg-sprite {
 
 .share-import-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
   gap: 8px;
   margin: 0 0 14px;
 }
@@ -2402,15 +2408,24 @@ svg.svg-sprite {
 /* ---------- Modal ---------- */
 
 .modal {
-  width: min(560px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  width: min(560px, calc(100% - 32px));
+  max-width: calc(100% - 20px);
+  min-width: 0;
+  max-height: calc(100% - 32px);
   padding: 0;
   overflow: auto;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
   color: var(--ink);
   background: var(--surface);
   border: 1px solid rgba(212, 202, 184, 0.8);
   border-radius: 22px;
   box-shadow: 0 32px 80px -24px rgba(30, 26, 20, 0.5);
+}
+
+.modal > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .modal::backdrop {
@@ -2429,6 +2444,11 @@ svg.svg-sprite {
   margin-bottom: 18px;
 }
 
+.modal-head > div {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .modal-head h2 {
   margin: 0;
   font-family: var(--font-display);
@@ -2436,6 +2456,7 @@ svg.svg-sprite {
   font-weight: 600;
   line-height: 1.05;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .form-grid {
@@ -2820,7 +2841,7 @@ svg.svg-sprite {
 }
 
 .subjects-modal {
-  width: min(540px, calc(100vw - 32px));
+  width: min(540px, calc(100% - 32px));
 }
 
 .subjects-modal-body {
@@ -3105,7 +3126,7 @@ svg.svg-sprite {
 }
 
 .guide-modal {
-  width: min(550px, calc(100vw - 32px));
+  width: min(550px, calc(100% - 32px));
 }
 
 .guide-modal-body {
@@ -3128,7 +3149,7 @@ svg.svg-sprite {
 }
 
 .plan-session-modal {
-  width: min(430px, calc(100vw - 32px));
+  width: min(430px, calc(100% - 32px));
 }
 
 .plan-session-body {
@@ -3156,7 +3177,7 @@ svg.svg-sprite {
 /* ---------- Acciones rápidas móviles ---------- */
 
 .action-sheet {
-  width: min(430px, calc(100vw - 32px));
+  width: min(430px, calc(100% - 32px));
 }
 
 .action-sheet-body {
@@ -4041,7 +4062,7 @@ body.is-dragging-block * {
 
   .subjects-modal,
   .guide-modal {
-    width: calc(100vw - 20px);
+    width: calc(100% - 20px);
   }
 
   .subjects-modal-body,
@@ -4653,8 +4674,8 @@ body.is-dragging-block * {
   }
 
   .modal {
-    width: calc(100vw - 20px);
-    max-height: calc(100vh - 20px);
+    width: calc(100% - 20px);
+    max-height: calc(100% - 20px);
     border-radius: 18px;
   }
 
@@ -4754,7 +4775,7 @@ body.is-dragging-block * {
   }
 
   .profile-modal {
-    width: calc(100vw - 20px);
+    width: calc(100% - 20px);
   }
 
   .profile-modal-body {
@@ -4762,7 +4783,7 @@ body.is-dragging-block * {
   }
 
   .share-modal {
-    width: calc(100vw - 20px);
+    width: calc(100% - 20px);
   }
 
   .share-modal-body {

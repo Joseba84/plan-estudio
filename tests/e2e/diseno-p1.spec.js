@@ -145,6 +145,78 @@ async function seedContiguousBlocks(page) {
   await page.reload({ waitUntil: 'networkidle' });
 }
 
+// Rich QA seed: five consecutive subject blocks on Tuesday plus routine,
+// auto-study and a future exam plan, so several blocks share the same day.
+async function seedDenseSubjectWeek(page) {
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    const subjects = [
+      ['Cálculo', '#ff0000', 'Ex'],
+      ['Historia', '#0057ff', 'Hi'],
+      ['Química', '#ffaa00', 'Qu'],
+      ['Biología', '#00c853', 'Bi'],
+      ['Filosofía', '#8e44ad', 'Fi'],
+    ];
+    const base = (overrides = {}) => ({
+      id: `dense-${Math.random().toString(36).slice(2, 8)}`,
+      title: 'Bloque',
+      type: 'estudio',
+      subject: '',
+      day: 2,
+      start: '09:00',
+      end: '10:00',
+      location: '',
+      notes: '',
+      date: '',
+      studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
+      ...overrides,
+    });
+    data.blocks = [];
+    data.subjectStyles = data.subjectStyles || {};
+    const types = ['clase', 'estudio', 'actividad', 'clase', 'estudio'];
+    subjects.forEach(([subject, color, tag], index) => {
+      data.subjectStyles[subject] = { color, tag };
+      data.blocks.push(
+        base({
+          id: `dense-${index}`,
+          title: `${subject} (${types[index]})`,
+          type: types[index],
+          subject,
+          day: 2,
+          start: `${String(8 + index).padStart(2, '0')}:00`,
+          end: `${String(9 + index).padStart(2, '0')}:00`,
+          location: 'Aula',
+        }),
+      );
+    });
+    data.blocks.push(
+      base({ id: 'dense-clase', title: 'Clase tipo', type: 'clase', day: 2, start: '13:00', end: '13:45', location: 'A1', reminderMinutes: 15 }),
+      base({ id: 'dense-examen', title: 'Examen tipo', type: 'examen', day: 2, start: '14:00', end: '15:00', date: '2026-12-22' }),
+      base({ id: 'dense-plan-exam', title: 'Examen futuro', type: 'examen', day: 4, start: '09:00', end: '10:00', date: '2026-12-30', studyHours: 2, studyWindowStart: '09:00', studyWindowEnd: '18:00', maxDailyMinutes: 60 }),
+      base({ id: 'dense-actividad', title: 'Actividad tipo', type: 'actividad', day: 2, start: '15:00', end: '15:45' }),
+      base({ id: 'dense-estudio', title: 'Estudio tipo', type: 'estudio', day: 2, start: '16:00', end: '16:45' }),
+    );
+    data.autoStudy = {
+      enabled: true,
+      subject: 'Física',
+      days: [1, 2, 3, 4, 5, 6, 7],
+      start: '17:00',
+      end: '19:00',
+    };
+    data.skippedAutoDates = [];
+    data.skippedPlanSessions = [];
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+}
+
 test('P1-1 móvil: primer bloque u onboarding completos y 320 con tira y día visibles', async ({ page }) => {
   for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
@@ -965,6 +1037,130 @@ test('P1-3 reflujo móvil y zoom 200 % sin recortes (160, 180, 195 y CSS zoom)',
   await page.reload({ waitUntil: 'networkidle' });
 });
 
+test('P1-3 modales a 160/180/195 y CSS zoom 2: contenido dentro, sin recorte horizontal y cerrables', async ({ page }) => {
+  const cases = [
+    { label: '160×284', width: 160, height: 284, zoom: false },
+    { label: '180×370', width: 180, height: 370, zoom: false },
+    { label: '195×422', width: 195, height: 422, zoom: false },
+    { label: 'CSS zoom 2 320×568', width: 320, height: 568, zoom: true },
+    { label: 'CSS zoom 2 360×740', width: 360, height: 740, zoom: true },
+  ];
+  const dialogs = [
+    {
+      name: 'Perfiles',
+      open: async () => page.locator('#profileMenuBtn').click(),
+      dialog: '#profileDialog',
+      close: '#closeProfileDialog',
+    },
+    {
+      name: 'Materias',
+      open: async () => {
+        const summary = page.locator('.filters-summary');
+        if (
+          (await summary.isVisible()) &&
+          !(await page.locator('#filtersDetails').getAttribute('open'))
+        ) {
+          await summary.click();
+        }
+        await page.locator('#subjectsBtn').click();
+      },
+      dialog: '#subjectsDialog',
+      close: '#closeSubjectsDialog',
+    },
+    {
+      name: 'Compartir',
+      open: async () => page.locator('#sharePlanBtn').click(),
+      dialog: '#shareDialog',
+      close: '#closeShareDialog',
+    },
+    {
+      name: 'Guía',
+      open: async () => page.locator('#guideBtn').click(),
+      dialog: '#guideDialog',
+      close: '#closeGuideDialog',
+    },
+  ];
+  for (const view of cases) {
+    await page.setViewportSize({ width: view.width, height: view.height });
+    await freshPage(page);
+    if (view.zoom) {
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+      await page.waitForTimeout(80);
+    }
+    for (const modal of dialogs) {
+      const label = `${view.label} ${modal.name}`;
+      await modal.open();
+      await page.waitForSelector(`${modal.dialog}[open]`);
+      await page.waitForTimeout(80);
+      const layout = await page.evaluate(
+        ({ dialogSelector, closeSelector }) => {
+          const dialog = document.querySelector(dialogSelector);
+          const dialogRect = dialog.getBoundingClientRect();
+          const close = document.querySelector(closeSelector);
+          const closeRect = close.getBoundingClientRect();
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const outside = [];
+          const clipped = [];
+          for (const el of dialog.querySelectorAll('*')) {
+            if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+            const styles = getComputedStyle(el);
+            if (styles.display === 'none' || styles.visibility === 'hidden') continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            if (rect.left < -0.5 || rect.right > vw + 0.5) {
+              outside.push(
+                `${el.id || el.className || el.tagName} ${rect.left.toFixed(1)}–${rect.right.toFixed(1)}`,
+              );
+            }
+            const isField = ['INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(el.tagName);
+            if (
+              !isField &&
+              ['hidden', 'clip'].includes(styles.overflowX) &&
+              el.scrollWidth > el.clientWidth + 1
+            ) {
+              clipped.push(`${el.id || el.className || el.tagName} ${el.scrollWidth}/${el.clientWidth}`);
+            }
+          }
+          return {
+            vw,
+            vh,
+            docOverflow: document.documentElement.scrollWidth - vw,
+            dialog: {
+              left: dialogRect.left,
+              right: dialogRect.right,
+              top: dialogRect.top,
+              bottom: dialogRect.bottom,
+              horizontalOverflow: dialog.scrollWidth > dialog.clientWidth + 1,
+            },
+            outside,
+            clipped,
+            closeInside:
+              closeRect.left >= -0.5 &&
+              closeRect.right <= vw + 0.5 &&
+              closeRect.top >= -0.5 &&
+              closeRect.bottom <= vh + 0.5,
+          };
+        },
+        { dialogSelector: modal.dialog, closeSelector: modal.close },
+      );
+      expect(layout.docOverflow, `${label}: overflow de página`).toBeLessThanOrEqual(0);
+      expect(layout.dialog.left, `${label}: borde izquierdo`).toBeGreaterThanOrEqual(-0.5);
+      expect(layout.dialog.right, `${label}: borde derecho`).toBeLessThanOrEqual(layout.vw + 0.5);
+      expect(layout.dialog.top, `${label}: borde superior`).toBeGreaterThanOrEqual(-0.5);
+      expect(layout.dialog.bottom, `${label}: borde inferior`).toBeLessThanOrEqual(layout.vh + 0.5);
+      expect(layout.dialog.horizontalOverflow, `${label}: scroll horizontal interno`).toBe(false);
+      expect(layout.outside, `${label}: elementos fuera del viewport`).toEqual([]);
+      expect(layout.clipped, `${label}: texto recortado`).toEqual([]);
+      expect(layout.closeInside, `${label}: botón de cerrar fuera`).toBe(true);
+      await page.locator(modal.close).click();
+      await page.waitForSelector(modal.dialog, { state: 'hidden' });
+    }
+  }
+});
+
 test('P1-4 breakpoint 920: agenda móvil en tablet/horizontal y escritorio en 1280', async ({ page }) => {
   for (const viewport of [{ width: 768, height: 1024 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport);
@@ -1150,6 +1346,109 @@ test('P1-3 bloques contiguos del mismo día: sin solape ni recorte al 100 % y al
     return true;
   });
   await assertNoOverlapOrClip('200 %');
+});
+
+test('P1-2/P1-3 cinco materias: bloques sin solapes al 100 % y 200 % y axe sin incomplete por solape', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+  await seedDenseSubjectWeek(page);
+  await expect(page.locator('.day-col .block').first()).toBeVisible();
+
+  const readDenseBlocks = () =>
+    page.evaluate(() => {
+      const blocks = [...document.querySelectorAll('.day-col .block')].map((el) => {
+        const rect = el.getBoundingClientRect();
+        const children = [
+          ...el.querySelectorAll('.block-head, .block-title, .block-time, .block-meta'),
+        ].filter((child) => getComputedStyle(child).display !== 'none');
+        return {
+          id: el.dataset.blockId,
+          title: el.querySelector('.block-title')?.textContent.trim() || '',
+          subject: el.matches('[data-subject="true"]'),
+          day: el.closest('.day-col')?.dataset.day || '',
+          rect: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+          clipped:
+            el.scrollHeight > el.clientHeight + 1 ||
+            children.some((child) => {
+              const childRect = child.getBoundingClientRect();
+              return (
+                childRect.top < rect.top - 0.5 ||
+                childRect.bottom > rect.bottom + 0.5 ||
+                childRect.left < rect.left - 0.5 ||
+                childRect.right > rect.right + 0.5 ||
+                ['hidden', 'clip'].includes(getComputedStyle(child).overflowY)
+              );
+            }),
+        };
+      });
+      const overlaps = [];
+      for (let i = 0; i < blocks.length; i += 1) {
+        for (let j = i + 1; j < blocks.length; j += 1) {
+          const a = blocks[i];
+          const b = blocks[j];
+          const overlapX =
+            Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+          const overlapY =
+            Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
+          if (overlapX > 1 && overlapY > 1) {
+            overlaps.push(
+              `${a.title} / ${b.title} ${overlapX.toFixed(1)}×${overlapY.toFixed(1)}`,
+            );
+          }
+        }
+      }
+      return {
+        blocks,
+        overlaps,
+        clipped: blocks.filter((block) => block.clipped).map((block) => block.title),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+
+  const assertDense = async (label) => {
+    const result = await readDenseBlocks();
+    expect(result.blocks.length, `${label}: bloques visibles`).toBeGreaterThanOrEqual(12);
+    expect(
+      new Set(result.blocks.filter((block) => block.subject).map((block) => block.title.split(' ')[0]))
+        .size,
+      `${label}: materias estilizadas`,
+    ).toBe(5);
+    expect(result.overflow, `${label}: overflow horizontal`).toBeLessThanOrEqual(0);
+    expect(result.overlaps, `${label}: solapes entre bloques`).toEqual([]);
+    expect(result.clipped, `${label}: bloques recortados`).toEqual([]);
+  };
+
+  const expectNoAxeOverlapIncomplete = async (label) => {
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations, `${label}: violaciones axe`).toEqual([]);
+    const overlapIncomplete = results.incomplete.flatMap((rule) =>
+      rule.nodes
+        .filter((node) => /overlap/i.test(node.failureSummary || ''))
+        .map((node) => `${rule.id} ${node.target.join(' ')}`),
+    );
+    expect(overlapIncomplete, `${label}: incomplete de axe por solape`).toEqual([]);
+  };
+
+  await assertDense('100 %');
+  await expectNoAxeOverlapIncomplete('100 %');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await page.waitForFunction(() => {
+    const blocks = [...document.querySelectorAll('.day-col .block')];
+    for (let i = 0; i < blocks.length; i += 1) {
+      for (let j = i + 1; j < blocks.length; j += 1) {
+        const a = blocks[i].getBoundingClientRect();
+        const b = blocks[j].getBoundingClientRect();
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 1 && overlapY > 1) return false;
+      }
+    }
+    return true;
+  });
+  await assertDense('200 %');
+  await expectNoAxeOverlapIncomplete('200 %');
 });
 
 test('P1-4 .card-head: switch y contadores comparten fila con el título en layouts normales', async ({ page }) => {
