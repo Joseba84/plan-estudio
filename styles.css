@@ -186,12 +186,15 @@ svg.svg-sprite {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  max-width: 100%;
+  min-width: 0;
   padding: 10px 16px;
   border: 1px solid transparent;
   border-radius: 12px;
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.2;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition:
     background-color 0.15s ease,
@@ -413,6 +416,7 @@ svg.svg-sprite {
 
 .view-toggle {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
@@ -1126,10 +1130,15 @@ svg.svg-sprite {
 
 .card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin-bottom: 15px;
+}
+
+.card-head > div {
+  min-width: 0;
 }
 
 .card-head h2 {
@@ -1139,6 +1148,7 @@ svg.svg-sprite {
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 /* Switch */
@@ -1457,9 +1467,11 @@ svg.svg-sprite {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   margin: 0;
   font-size: var(--text-xs);
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .plan-empty strong {
@@ -1642,6 +1654,7 @@ svg.svg-sprite {
 /* Exams card */
 
 .count-badge {
+  flex: 0 0 auto;
   min-width: 28px;
   min-height: 28px;
   padding: 3px 8px;
@@ -1764,9 +1777,11 @@ svg.svg-sprite {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   margin: 0;
   font-size: var(--text-xs);
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .exam-empty strong {
@@ -2239,13 +2254,15 @@ svg.svg-sprite {
 }
 
 .download-platforms {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
 .download-platforms .btn {
-  flex: 1 1 160px;
+  flex: 1 1 8rem;
+  min-width: 0;
   min-height: 44px;
 }
 
@@ -2280,6 +2297,7 @@ svg.svg-sprite {
   color: #cfe3dc;
   font-size: var(--text-xs);
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .install-status.is-ready {
@@ -3748,15 +3766,22 @@ body.is-dragging-block * {
 
   .profile-bar-main {
     width: 100%;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
   .profile-current {
-    flex: 1;
+    flex: 1 1 8rem;
     width: auto;
+    min-width: 0;
     min-height: 44px;
     padding: 4px 10px 4px 6px;
     border-radius: 12px;
+  }
+
+  .profile-current-text {
+    flex: 1;
+    min-width: 0;
   }
 
   .profile-current-label {
@@ -3785,6 +3810,7 @@ body.is-dragging-block * {
     width: 44px;
     min-width: 44px;
     min-height: 44px;
+    margin-left: auto;
     padding: 0;
     justify-content: center;
     border-radius: 12px;
@@ -3796,6 +3822,7 @@ body.is-dragging-block * {
 
   /* Planner: «Hoy» first; DOM order matches visual order and focus order. */
   .planner-card {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     padding: 14px 12px 12px;
@@ -4147,11 +4174,12 @@ body.is-dragging-block * {
 
   /* Long ranges («Diciembre 2026 – Enero 2027») wrap instead of clipping. */
   .period-label {
-    flex: 1;
+    flex: 1 1 6rem;
     min-width: 0;
     font-size: var(--text-xs);
     line-height: 1.25;
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .btn-today {
@@ -4189,7 +4217,7 @@ body.is-dragging-block * {
   .mobile-day-strip {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 6px;
+    gap: 4px;
   }
 
   .mobile-day-tab {
@@ -4200,7 +4228,7 @@ body.is-dragging-block * {
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 4px 2px 4px;
+    padding: 4px 0;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--input-bg);
@@ -4231,12 +4259,14 @@ body.is-dragging-block * {
   }
 
   .mobile-day-tab-name {
+    max-width: 100%;
     color: var(--muted);
     font-size: var(--text-2xs);
     font-weight: 800;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.02em;
     line-height: 1;
     text-transform: uppercase;
+    overflow-wrap: anywhere;
   }
 
   .mobile-day-tab-date {
@@ -4244,6 +4274,7 @@ body.is-dragging-block * {
     font-size: var(--text-lg);
     font-weight: 700;
     line-height: 1;
+    overflow-wrap: anywhere;
   }
 
   .mobile-day-tab-count {
@@ -4302,6 +4333,7 @@ body.is-dragging-block * {
     --block-border: var(--type-estudio-border);
     width: 100%;
     display: flex;
+    flex-wrap: wrap;
     align-items: stretch;
     gap: 8px;
     margin: 0;
@@ -4387,7 +4419,7 @@ body.is-dragging-block * {
   }
 
   .mobile-block-body {
-    flex: 1;
+    flex: 1 1 8rem;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -4675,8 +4707,23 @@ body.is-dragging-block * {
     border-radius: 14px;
   }
 
+  .profile-bar-main {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .profile-current {
+    flex: 1 1 10rem;
+    width: auto;
+    min-width: 0;
+    min-height: 48px;
+    border-radius: 14px;
+  }
+
   .profile-current-text {
     flex: 1;
+    min-width: 0;
   }
 
   .profile-current-text strong {
@@ -4692,15 +4739,11 @@ body.is-dragging-block * {
     display: none;
   }
 
-  .profile-bar-main {
-    width: 100%;
-    gap: 8px;
-  }
-
   .share-plan-btn {
     flex: 0 0 auto;
     min-height: 48px;
     padding: 0 13px;
+    margin-left: auto;
     font-size: var(--text-xs);
   }
 
@@ -4773,6 +4816,37 @@ body.is-dragging-block * {
     bottom: 18px;
     max-width: calc(100vw - 32px);
     text-align: center;
+  }
+}
+
+/* Very narrow planner content (e.g. 200 % text/browser zoom, 160–195 px CSS
+   viewports or 200 % CSS zoom): stack content that cannot share one row so
+   nothing is clipped. Normal 320+ layouts stay as designed. */
+@container (max-width: 192px) {
+  .mobile-day-strip {
+    gap: 3px;
+  }
+
+  .mobile-day-tab {
+    padding: 4px 0;
+  }
+
+  .mobile-day-tab-name {
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-day-tab-date {
+    font-size: var(--text-base);
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-block {
+    flex-wrap: wrap;
+  }
+
+  .mobile-block-body {
+    flex: 1 1 8rem;
   }
 }
 

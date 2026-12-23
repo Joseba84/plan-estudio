@@ -799,36 +799,131 @@ test('P1-3 tipografía rem: mínimos de 12/13/16 px y zoom al 200 % sin desborde
     'escritorio al 200 %',
   ).toBeLessThanOrEqual(0);
 
-  // 200 % browser zoom on a phone equals a 195 CSS px viewport: reflow, no clip.
+});
+
+test('P1-3 reflujo móvil y zoom 200 % sin recortes (160, 180, 195 y CSS zoom)', async ({ page }) => {
+  await freshPage(page);
+  // 200 % browser zoom on a phone equals a 160/180/195 CSS px viewport: reflow
+  // without horizontal overflow, controls in view and no clipped content.
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '';
+    document.documentElement.style.zoom = '';
   });
-  await page.setViewportSize({ width: 195, height: 422 });
-  await page.reload({ waitUntil: 'networkidle' });
-  const zoom = await page.evaluate(() => {
-    const controls = ['#themeToggleBtn', '#printBtn', '#addBtn', '#profileMenuBtn', '#sharePlanBtn'];
-    return {
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
-      controls: controls.map((selector) => {
-        const el = document.querySelector(selector);
+  const auditNarrowLayout = () =>
+    page.evaluate(() => {
+      const visible = (el) => {
+        const styles = getComputedStyle(el);
+        if (styles.display === 'none' || styles.visibility === 'hidden') return false;
+        if (el.closest('[hidden]') || el.classList.contains('skip-link')) return false;
         const rect = el.getBoundingClientRect();
-        return {
-          selector,
-          left: rect.left,
-          right: rect.right,
-          width: rect.width,
-          height: rect.height,
-        };
-      }),
-    };
-  });
-  expect(zoom.overflow).toBeLessThanOrEqual(0);
-  for (const control of zoom.controls) {
-    expect(control.left, control.selector).toBeGreaterThanOrEqual(0);
-    expect(control.right, control.selector).toBeLessThanOrEqual(195);
-    expect(control.width, control.selector).toBeGreaterThanOrEqual(44);
-    expect(control.height, control.selector).toBeGreaterThanOrEqual(44);
+        return rect.width > 0 && rect.height > 0;
+      };
+      const controls = [
+        ...document.querySelectorAll(
+          'button, a[href], input:not([type="hidden"]), select, textarea, summary',
+        ),
+      ]
+        .filter(visible)
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          return {
+            name: el.id || el.className?.toString().split(' ')[0] || el.tagName,
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            height: rect.height,
+          };
+        });
+      const keySelectors = [
+        '.topbar-actions .btn',
+        '.profile-current',
+        '.share-plan-btn',
+        '.view-toggle',
+        '.view-toggle-btn',
+        '.card-head',
+        '.card-head h2',
+        '.count-badge',
+        '.switch',
+        '.filters-summary',
+        '.types-help-summary',
+        '#installIosBtn',
+        '.mobile-day-tab',
+        '.mobile-block',
+      ];
+      const clipped = [];
+      for (const selector of keySelectors) {
+        for (const el of document.querySelectorAll(selector)) {
+          if (!visible(el)) continue;
+          if (el.scrollWidth > el.clientWidth + 1) {
+            clipped.push(`${selector} ${el.scrollWidth}/${el.clientWidth}`);
+          }
+        }
+      }
+      return {
+        viewportWidth: window.innerWidth,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        controls,
+        clipped,
+      };
+    });
+  const topbarControls = ['#themeToggleBtn', '#printBtn', '#addBtn', '#profileMenuBtn', '#sharePlanBtn'];
+
+  for (const viewport of [
+    { width: 160, height: 284 },
+    { width: 180, height: 370 },
+    { width: 195, height: 422 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.reload({ waitUntil: 'networkidle' });
+    const zoom = await auditNarrowLayout();
+    const label = `zoom navegador ${viewport.width}px`;
+    expect(zoom.overflow, `${label}: scroll horizontal de página`).toBeLessThanOrEqual(0);
+    expect(zoom.clipped, `${label}: contenido recortado`).toEqual([]);
+    for (const control of zoom.controls) {
+      expect(control.left, `${label}: ${control.name} izquierda`).toBeGreaterThanOrEqual(-0.5);
+      expect(control.right, `${label}: ${control.name} derecha`).toBeLessThanOrEqual(
+        zoom.viewportWidth + 0.5,
+      );
+    }
+    for (const selector of topbarControls) {
+      const control = zoom.controls.find((item) => item.name === selector.slice(1));
+      expect(control, `${label}: ${selector}`).toBeTruthy();
+      expect(control.width, `${label}: ${selector} ancho`).toBeGreaterThanOrEqual(44);
+      expect(control.height, `${label}: ${selector} alto`).toBeGreaterThanOrEqual(44);
+    }
   }
+
+  // 200 % CSS zoom on 320/360 px: same wrapped layout, no page overflow or clip.
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 360, height: 740 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '2';
+    });
+    const zoom = await auditNarrowLayout();
+    const label = `zoom CSS ${viewport.width}px`;
+    expect(zoom.overflow, `${label}: scroll horizontal de página`).toBeLessThanOrEqual(0);
+    expect(zoom.clipped, `${label}: contenido recortado`).toEqual([]);
+    for (const control of zoom.controls) {
+      expect(control.left, `${label}: ${control.name} izquierda`).toBeGreaterThanOrEqual(-0.5);
+      expect(control.right, `${label}: ${control.name} derecha`).toBeLessThanOrEqual(
+        zoom.viewportWidth + 0.5,
+      );
+    }
+    for (const selector of topbarControls) {
+      const control = zoom.controls.find((item) => item.name === selector.slice(1));
+      expect(control, `${label}: ${selector}`).toBeTruthy();
+      expect(control.width, `${label}: ${selector} ancho`).toBeGreaterThanOrEqual(44);
+      expect(control.height, `${label}: ${selector} alto`).toBeGreaterThanOrEqual(44);
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
+  }
+  await page.reload({ waitUntil: 'networkidle' });
 });
 
 test('P1-4 breakpoint 920: agenda móvil en tablet/horizontal y escritorio en 1280', async ({ page }) => {
