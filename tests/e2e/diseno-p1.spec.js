@@ -1152,6 +1152,46 @@ test('P1-3 bloques contiguos del mismo día: sin solape ni recorte al 100 % y al
   await assertNoOverlapOrClip('200 %');
 });
 
+test('P1-4 .card-head: switch y contadores comparten fila con el título en layouts normales', async ({ page }) => {
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+    { width: 360, height: 740 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    const label = `${viewport.width}×${viewport.height}`;
+    const cards = await page.evaluate(() =>
+      [...document.querySelectorAll('.sidebar .card')].map((card) => {
+        const head = card.querySelector('.card-head');
+        const title = head.querySelector(':scope > div');
+        const control = head.querySelector('.switch, .count-badge');
+        const headRect = head.getBoundingClientRect();
+        const titleRect = title.getBoundingClientRect();
+        const controlRect = control.getBoundingClientRect();
+        return {
+          card: card.className.split(' ').find((cls) => cls.endsWith('-card')) || card.className,
+          wrapped: controlRect.top >= titleRect.bottom - 0.5,
+          extraHeight: headRect.height - Math.max(titleRect.height, controlRect.height),
+          rightGap: headRect.right - controlRect.right,
+        };
+      }),
+    );
+    expect(cards.map((card) => card.card), label).toEqual([
+      'auto-card',
+      'exams-card',
+      'plan-card',
+    ]);
+    for (const card of cards) {
+      expect(card.wrapped, `${label}: ${card.card} parte el control a otra fila`).toBe(false);
+      expect(card.extraHeight, `${label}: ${card.card} gana altura de fila`).toBeLessThanOrEqual(1);
+      expect(card.rightGap, `${label}: ${card.card} control no alineado a la derecha`).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
 test('P1-4 foco al cruzar 920: filtros y búsqueda conservan foco y valor', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await freshPage(page);

@@ -1118,6 +1118,7 @@ svg.svg-sprite {
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .card {
@@ -1131,14 +1132,14 @@ svg.svg-sprite {
 
 .card-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 12px;
   margin-bottom: 15px;
 }
 
 .card-head > div {
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -4820,10 +4821,19 @@ body.is-dragging-block * {
   }
 }
 
-/* Very narrow planner content (e.g. 200 % text/browser zoom, 160–195 px CSS
-   viewports or 200 % CSS zoom): stack content that cannot share one row so
-   nothing is clipped. Normal 320+ layouts stay as designed. */
+/* Very narrow planner/sidebar content (e.g. 200 % text/browser zoom,
+   160–195 px CSS viewports or 200 % CSS zoom): stack content that cannot
+   share one row so nothing is clipped. Normal 320+ layouts stay as designed. */
 @container (max-width: 192px) {
+  .card-head {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .card-head > div {
+    flex: 1 1 100%;
+  }
+
   .mobile-day-strip {
     gap: 3px;
   }
