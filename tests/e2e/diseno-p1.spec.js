@@ -1087,13 +1087,11 @@ test('P1-3 modales a 160/180/195 y CSS zoom 2: contenido dentro, sin recorte hor
       await page.evaluate(() => {
         document.documentElement.style.zoom = '2';
       });
-      await page.waitForTimeout(80);
     }
     for (const modal of dialogs) {
       const label = `${view.label} ${modal.name}`;
       await modal.open();
       await page.waitForSelector(`${modal.dialog}[open]`);
-      await page.waitForTimeout(80);
       const layout = await page.evaluate(
         ({ dialogSelector, closeSelector }) => {
           const dialog = document.querySelector(dialogSelector);
@@ -1478,11 +1476,11 @@ test('P1-4 .card-head: switch y contadores comparten fila con el título en layo
         };
       }),
     );
-    // DOM order follows the mobile visual order; desktop reorders reserve first via CSS.
+    // DOM follows the visual order: reserve, exams and plan at every breakpoint.
     expect(cards.map((card) => card.card), label).toEqual([
+      'auto-card',
       'exams-card',
       'plan-card',
-      'auto-card',
     ]);
     for (const card of cards) {
       expect(card.wrapped, `${label}: ${card.card} parte el control a otra fila`).toBe(false);

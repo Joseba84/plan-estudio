@@ -243,7 +243,7 @@ for (const width of [320, 360, 390, 412, 720]) {
     const box = await classBlock.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(650);
+    await page.clock.fastForward(650);
     await page.mouse.up();
     await page.waitForSelector('#blockActionsDialog[open]');
     await expectTouchTargets(page, 'acciones', ['[data-block-action="duplicate"]']);

@@ -420,7 +420,7 @@ test('móvil: onboarding con plantillas y acciones por pulsación larga', async 
   const box = await manualBlock.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(650);
+  await page.clock.fastForward(650);
   await page.mouse.up();
   await page.waitForSelector('#blockActionsDialog[open]');
   await expect(page.locator('#blockActionsTitle')).toContainText('Estudio de Física');
@@ -439,7 +439,7 @@ test('móvil: onboarding con plantillas y acciones por pulsación larga', async 
   const copyBox = await copiedBlock.boundingBox();
   await page.mouse.move(copyBox.x + copyBox.width / 2, copyBox.y + copyBox.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(650);
+  await page.clock.fastForward(650);
   await page.mouse.up();
   await page.waitForSelector('#blockActionsDialog[open]');
   await page.locator('[data-block-action="move"]').click();
@@ -456,7 +456,7 @@ test('móvil: onboarding con plantillas y acciones por pulsación larga', async 
   const movedBox = await movedBlock.boundingBox();
   await page.mouse.move(movedBox.x + movedBox.width / 2, movedBox.y + movedBox.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(650);
+  await page.clock.fastForward(650);
   await page.mouse.up();
   await page.waitForSelector('#blockActionsDialog[open]');
   page.once('dialog', (dialog) => dialog.accept());
@@ -1108,7 +1108,7 @@ test('bloque de «Solo esta semana»: arrastrar, mover de día y duplicar conser
 
   // Mobile action sheet: move to Saturday, then duplicate to Sunday. Clicks
   // within 600 ms of a drag are ignored, so wait that out first.
-  await page.waitForTimeout(650);
+  await page.clock.fastForward(650);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.mobile-day-tab[data-mobile-date="2026-12-24"]').click();
   const longPress = async () => {
@@ -1117,7 +1117,7 @@ test('bloque de «Solo esta semana»: arrastrar, mover de día y duplicar conser
     const box = await mobileBlock.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(650);
+    await page.clock.fastForward(650);
     await page.mouse.up();
     await page.waitForSelector('#blockActionsDialog[open]');
   };
@@ -1149,7 +1149,7 @@ test('duplicar un bloque «Solo esta semana» del domingo: el aviso da la fecha 
   const box = await block.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(650);
+  await page.clock.fastForward(650);
   await page.mouse.up();
   await page.waitForSelector('#blockActionsDialog[open]');
   await page.locator('[data-block-action="duplicate"]').click();

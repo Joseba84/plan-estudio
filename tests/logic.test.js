@@ -8,7 +8,6 @@ import {
   PLAN_WINDOW,
   blocksOverlap,
   buildStudyPlans,
-  calendarMinWidthRem,
   clone,
   contrastRatio,
   countdownLabel,
@@ -21,6 +20,7 @@ import {
   generateAutoBlocks,
   generateAutoBlocksForDate,
   generateAutoBlocksForWeek,
+  groupOverlapClusters,
   getBlocksForDate,
   getCalendarRange,
   getExams,
@@ -338,15 +338,18 @@ test('layoutBlocks places overlapping blocks in columns', () => {
   assert.equal(c.column, 0);
 });
 
-test('calendarMinWidthRem keeps overlapping columns at least 64 px wide', () => {
-  assert.equal(calendarMinWidthRem(1), 51.25);
-  assert.equal(calendarMinWidthRem(0), 51.25);
-  assert.equal(calendarMinWidthRem('nope'), 51.25);
-  assert.equal(calendarMinWidthRem(2), 70);
-  assert.equal(calendarMinWidthRem(3), 103.25);
-  const calendarWidth = calendarMinWidthRem(3) * 16;
-  const dayWidth = (calendarWidth - 3.5 * 16) / 7;
-  assert.ok(dayWidth / 3 - 8 >= 64);
+test('groupOverlapClusters groups chained overlaps and keeps adjacent blocks apart', () => {
+  const clusters = groupOverlapClusters([
+    { id: 'a', start: '09:00', end: '10:00' },
+    { id: 'b', start: '09:30', end: '10:30' },
+    { id: 'c', start: '10:00', end: '11:00' },
+    { id: 'd', start: '12:00', end: '13:00' },
+  ]);
+  assert.deepEqual(
+    clusters.map((cluster) => cluster.map((block) => block.id)),
+    [['a', 'b', 'c'], ['d']],
+  );
+  assert.deepEqual(groupOverlapClusters([]), []);
 });
 
 test('calendar range expands for early or late manual blocks', () => {

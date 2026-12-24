@@ -127,7 +127,7 @@ async function seedLongOverlapWeek(page) {
     localStorage.setItem(key, JSON.stringify(data));
   });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(150);
+  await expect(page.locator('.day-col .block, .mobile-block').first()).toBeVisible();
 }
 
 async function seedTwoMonthEvents(page) {
@@ -200,7 +200,7 @@ async function seedTwoMonthEvents(page) {
     localStorage.setItem(key, JSON.stringify(data));
   });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(150);
+  await expect(page.locator('.day-col .block, .mobile-block').first()).toBeVisible();
 }
 
 async function seedScrollableDay(page) {
@@ -248,7 +248,7 @@ async function seedScrollableDay(page) {
     localStorage.setItem(key, JSON.stringify(data));
   });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(150);
+  await expect(page.locator('.day-col .block, .mobile-block').first()).toBeVisible();
 }
 
 async function seedExamOnlyMonths(page) {
@@ -313,7 +313,7 @@ async function seedExamOnlyMonths(page) {
     localStorage.setItem(key, JSON.stringify(data));
   });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(150);
+  await expect(page.locator('.day-col .block, .mobile-block').first()).toBeVisible();
 }
 
 function parseRgb(value) {
@@ -338,6 +338,32 @@ function singleTextLineCount(locator) {
     const range = document.createRange();
     range.selectNodeContents(node);
     return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+  });
+}
+
+function smallControls(page) {
+  return page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open]');
+    const selector =
+      'button, a[href], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+    return [...(dialog || document).querySelectorAll(selector)]
+      .filter((el) => (dialog || !el.closest('dialog')) && !el.matches('.calendar-scroll'))
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .filter(({ el, rect }) => {
+        if (!(rect.width > 0 && rect.height > 0)) return false;
+        if (rect.bottom + window.scrollY <= 0) return false;
+        if (el.closest('[hidden]') || el.closest('.skip-link')) return false;
+        const styles = getComputedStyle(el);
+        return (
+          styles.display !== 'none' &&
+          styles.visibility !== 'hidden' &&
+          (rect.width < 44 || rect.height < 44)
+        );
+      })
+      .map(({ el, rect }) => {
+        const name = el.id || `${el.tagName.toLowerCase()}.${el.className}`;
+        return `${name} ${rect.width.toFixed(1)}×${rect.height.toFixed(1)}`;
+      });
   });
 }
 
@@ -539,6 +565,157 @@ test('P2-5/P1 narrow: a 200 % de zoom (160–195 px) todo control mide 44 px y n
   }
 });
 
+test('P2-5 onboarding vacío: 2×2 en 320/390 con CTA en primer viewport', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    await createEmptyProfile(page);
+    const info = await page.evaluate(() => {
+      const actions = document.querySelector('.empty-onboarding-actions');
+      const buttons = [...actions.children].map((button) => {
+        const rect = button.getBoundingClientRect();
+        return {
+          top: Math.round(rect.top),
+          left: Math.round(rect.left),
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+      return {
+        actionsHeight: actions.getBoundingClientRect().height,
+        buttons,
+        ctaBottom: document.querySelector('#emptyAddBtn').getBoundingClientRect().bottom,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const label = `${viewport.width}px`;
+    expect(info.overflow, `${label}: overflow`).toBeLessThanOrEqual(0);
+    expect(info.buttons, `${label}: 4 acciones`).toHaveLength(4);
+    expect([...new Set(info.buttons.map((button) => button.top))], `${label}: 2 filas`).toHaveLength(2);
+    expect([...new Set(info.buttons.map((button) => button.left))], `${label}: 2 columnas`).toHaveLength(2);
+    for (const button of info.buttons) {
+      expect(button.width, `${label}: ancho táctil`).toBeGreaterThanOrEqual(44);
+      expect(button.height, `${label}: alto táctil`).toBeGreaterThanOrEqual(44);
+    }
+    expect(info.actionsHeight, `${label}: altura 2×2`).toBeLessThanOrEqual(100);
+    expect(info.ctaBottom, `${label}: CTA en el primer viewport`).toBeLessThanOrEqual(viewport.height);
+    expect(await axeViolations(page), `${label}: axe`).toEqual([]);
+  }
+
+  // 160 px (200 % zoom): one column keeps every onboarding target >=44 px.
+  await page.setViewportSize({ width: 160, height: 284 });
+  await freshPage(page);
+  await createEmptyProfile(page);
+  const narrow = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    buttons: [...document.querySelectorAll('.empty-onboarding-actions > *')].map((button) => {
+      const rect = button.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    }),
+  }));
+  expect(narrow.overflow, '160px: overflow').toBeLessThanOrEqual(0);
+  expect(narrow.buttons, '160px: acciones').toHaveLength(4);
+  for (const button of narrow.buttons) {
+    expect(button.width, '160px: ancho táctil').toBeGreaterThanOrEqual(44);
+    expect(button.height, '160px: alto táctil').toBeGreaterThanOrEqual(44);
+  }
+  expect(await smallControls(page), '160px: controles <44').toEqual([]);
+});
+
+test('P2-5/P1 narrow 160: plan, filtros activos y materias sin controles <44 ni overflow', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 160, height: 284 });
+  await freshPage(page);
+  await seedTwoMonthEvents(page);
+
+  const planButtons = await page.evaluate(() =>
+    [...document.querySelectorAll('.plan-session-btn')].map((button) => {
+      const rect = button.getBoundingClientRect();
+      const time = button.querySelector('.plan-session-time');
+      return {
+        width: rect.width,
+        height: rect.height,
+        timeOverflow: time ? time.scrollWidth > time.clientWidth + 1 : false,
+      };
+    }),
+  );
+  expect(planButtons.length, 'plan con sesiones').toBeGreaterThan(0);
+  for (const button of planButtons) {
+    expect(button.width, 'sesión de plan ancho').toBeGreaterThanOrEqual(44);
+    expect(button.height, 'sesión de plan alto').toBeGreaterThanOrEqual(44);
+    expect(button.timeOverflow, 'hora de sesión sin desborde').toBe(false);
+  }
+  expect(await smallControls(page), '160 plan: controles <44').toEqual([]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    '160 plan: overflow',
+  ).toBeLessThanOrEqual(0);
+
+  await page.locator('.filters-summary').click();
+  await page.locator('#searchInput').fill('Historia');
+  await expect(page.locator('#clearFiltersBtn')).toBeVisible();
+  await expect(page.locator('#filterCount')).toHaveText('1 activo');
+  const filters = await page.evaluate(() => {
+    const read = (selector) => {
+      const el = document.querySelector(selector);
+      const rect = el.getBoundingClientRect();
+      return {
+        width: rect.width,
+        height: rect.height,
+        left: rect.left,
+        right: rect.right,
+        visible: rect.width > 0 && rect.height > 0,
+      };
+    };
+    return {
+      clear: read('#clearFiltersBtn'),
+      summary: read('.filters-summary'),
+      searchWrap: read('.filter-search'),
+      search: read('#searchInput'),
+      type: read('#filterType'),
+      subject: read('#filterSubject'),
+      subjectsBtn: read('#subjectsBtn'),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  for (const [name, box] of Object.entries(filters)) {
+    if (name === 'overflow') continue;
+    expect(box.visible, `160 filtros ${name}: visible`).toBe(true);
+    expect(box.width, `160 filtros ${name}: ancho`).toBeGreaterThanOrEqual(44);
+    expect(box.height, `160 filtros ${name}: alto`).toBeGreaterThanOrEqual(44);
+    expect(box.left, `160 filtros ${name}: izquierda`).toBeGreaterThanOrEqual(-0.5);
+    expect(box.right, `160 filtros ${name}: derecha`).toBeLessThanOrEqual(160.5);
+  }
+  expect(filters.overflow, '160 filtros: overflow').toBeLessThanOrEqual(0);
+  expect(await smallControls(page), '160 filtros: controles <44').toEqual([]);
+
+  await page.locator('#subjectsBtn').click();
+  await page.waitForSelector('#subjectsDialog[open]');
+  const subjectInputs = await page.evaluate(() =>
+    [...document.querySelectorAll('#subjectsDialog input')].map((input) => {
+      const rect = input.getBoundingClientRect();
+      return { type: input.type, width: rect.width, height: rect.height };
+    }),
+  );
+  expect(subjectInputs.length, '160 materias: inputs').toBeGreaterThanOrEqual(6);
+  for (const input of subjectInputs) {
+    expect(input.width, `160 materias ${input.type}: ancho`).toBeGreaterThanOrEqual(44);
+    expect(input.height, `160 materias ${input.type}: alto`).toBeGreaterThanOrEqual(44);
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    '160 materias: overflow',
+  ).toBeLessThanOrEqual(0);
+  expect(await smallControls(page), '160 materias: controles <44').toEqual([]);
+  expect(await axeViolations(page), '160 materias: axe').toEqual([]);
+});
+
 test('P2-6 estados y contraste: reserva desactivada, perfil vacío y toast sin tapar nada', async ({
   page,
 }) => {
@@ -562,7 +739,7 @@ test('P2-6 estados y contraste: reserva desactivada, perfil vacío y toast sin t
 
     // Existing profile with the reserve switched off.
     await page.locator('#autoEnabled').uncheck();
-    await page.waitForTimeout(60);
+    await expect(page.locator('#autoBody')).toHaveClass(/is-off/);
     const offLabel = await readLabel();
     expect(offLabel.opacity, `${colorScheme}: etiqueta sin atenuar`).toBe(1);
     expect(
@@ -756,6 +933,7 @@ test('P2-6 microcopy, peligro, perfiles y error junto al campo', async ({ page }
   await page.locator('#saveBtn').click();
   await expect(page.locator('#formError')).toHaveText('Selecciona al menos un día.');
   await expect(page.locator('#fDays')).toHaveClass(/is-invalid/);
+  await expect(page.locator('#fDays')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#fDays')).toHaveAttribute('aria-describedby', 'formError');
   const firstDayInput = page.locator('#fDays input[type="checkbox"]').first();
   await expect(firstDayInput).toBeFocused();
@@ -766,6 +944,70 @@ test('P2-6 microcopy, peligro, perfiles y error junto al campo', async ({ page }
   await page.waitForSelector('#blockDialog', { state: 'hidden' });
 });
 
+test('P2-6 error de título visible a 160×284 y con CSS zoom 2 sobre 320', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  for (const config of [
+    { width: 160, height: 284, zoom: 1 },
+    { width: 320, height: 568, zoom: 2 },
+  ]) {
+    const label = `${config.width}px zoom ${config.zoom}`;
+    await page.setViewportSize({ width: config.width, height: config.height });
+    await freshPage(page);
+    if (config.zoom > 1) {
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '2';
+      });
+    }
+    await page.locator('.mobile-add-btn').click();
+    await page.waitForSelector('#blockDialog[open]');
+    await page.locator('#saveBtn').click();
+    await expect(page.locator('#formError')).toHaveText('El título es obligatorio.');
+    const info = await page.evaluate(() => {
+      const dialog = document.querySelector('#blockDialog').getBoundingClientRect();
+      const field = document.querySelector('#fTitle').getBoundingClientRect();
+      const error = document.querySelector('#formError');
+      const errorRect = error.getBoundingClientRect();
+      const actions = document.querySelector('.modal-actions').getBoundingClientRect();
+      const top = Math.max(dialog.top, 0);
+      const bottom = Math.min(dialog.bottom, window.innerHeight);
+      const hitField = document.elementFromPoint(
+        field.left + field.width / 2,
+        field.top + field.height / 2,
+      );
+      const hitError = document.elementFromPoint(
+        errorRect.left + errorRect.width / 2,
+        errorRect.top + errorRect.height / 2,
+      );
+      return {
+        fieldVisible:
+          field.top >= top - 0.5 && field.bottom <= bottom + 0.5 && field.bottom <= actions.top + 0.5,
+        errorVisible:
+          errorRect.top >= top - 0.5 &&
+          errorRect.bottom <= bottom + 0.5 &&
+          errorRect.bottom <= actions.top + 0.5,
+        hitField: hitField ? hitField.id : '',
+        hitError: error.contains(hitError),
+        focused: document.activeElement ? document.activeElement.id : '',
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(info.fieldVisible, `${label}: campo dentro y sobre acciones`).toBe(true);
+    expect(info.errorVisible, `${label}: error dentro y sobre acciones`).toBe(true);
+    expect(info.hitField, `${label}: campo visible`).toBe('fTitle');
+    expect(info.hitError, `${label}: aviso visible`).toBe(true);
+    expect(info.focused, `${label}: foco en el campo`).toBe('fTitle');
+    expect(info.overflow, `${label}: overflow`).toBeLessThanOrEqual(0);
+    expect(await axeViolations(page), `${label}: axe`).toEqual([]);
+    await page.locator('#cancelBtn').click();
+    await page.waitForSelector('#blockDialog', { state: 'hidden' });
+    if (config.zoom > 1) {
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = '';
+      });
+    }
+  }
+});
+
 test('P2-6 toast sticky: visible al guardar desde abajo sin tapar cabecera ni CTA', async ({
   page,
 }) => {
@@ -774,7 +1016,6 @@ test('P2-6 toast sticky: visible al guardar desde abajo sin tapar cabecera ni CT
   await freshPage(page);
   await seedScrollableDay(page);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await page.waitForTimeout(100);
   expect(await page.evaluate(() => window.scrollY), 'página con scroll real').toBeGreaterThan(400);
 
   await page.locator('.mobile-block').last().click();
@@ -840,7 +1081,6 @@ test('P2-7 «2 meses» resumen: 3 exámenes, rutina coherente y foco sin recorte
   await seedExamOnlyMonths(page);
   await page.locator('#viewMonthsBtn').click();
   await expect(page.locator('.months-view')).toBeVisible();
-  await page.waitForTimeout(80);
   const summary = page.locator('.months-summary');
   await expect(summary).toBeVisible();
 
@@ -901,6 +1141,87 @@ test('P2-7 «2 meses» resumen: 3 exámenes, rutina coherente y foco sin recorte
   expect(await axeViolations(page), 'resumen 3 exámenes: axe').toEqual([]);
 });
 
+test('P2-7 «2 meses» con CSS zoom 2 sobre 320/360: resumen dentro y sin recorte', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 360, height: 740 },
+  ]) {
+    const label = `${viewport.width}px zoom 2`;
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    await seedTwoMonthEvents(page);
+    await page.locator('#viewMonthsBtn').click();
+    await expect(page.locator('.months-view')).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '2';
+    });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    const info = await page.evaluate(() => {
+      const summary = document.querySelector('.months-summary');
+      const summaryRect = summary.getBoundingClientRect();
+      const list = summary.querySelector('.months-summary-list');
+      const listRect = list.getBoundingClientRect();
+      const items = [...summary.querySelectorAll('.months-summary-item')].map((item) => {
+        const rect = item.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          scrollWidth: item.scrollWidth,
+          clientWidth: item.clientWidth,
+        };
+      });
+      const bodies = [...summary.querySelectorAll('.months-summary-body')].map((body) => {
+        const rect = body.getBoundingClientRect();
+        return {
+          right: rect.right,
+          scrollWidth: body.scrollWidth,
+          clientWidth: body.clientWidth,
+        };
+      });
+      return {
+        viewportWidth: window.innerWidth,
+        summary: {
+          left: summaryRect.left,
+          right: summaryRect.right,
+          scrollWidth: summary.scrollWidth,
+          clientWidth: summary.clientWidth,
+        },
+        listRight: listRect.right,
+        items,
+        bodies,
+        pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(info.summary.left, `${label}: resumen izquierda`).toBeGreaterThanOrEqual(0);
+    expect(info.summary.right, `${label}: resumen derecha`).toBeLessThanOrEqual(
+      info.viewportWidth + 0.5,
+    );
+    expect(info.summary.scrollWidth, `${label}: resumen sin scroll interno`).toBeLessThanOrEqual(
+      info.summary.clientWidth + 1,
+    );
+    expect(info.listRight, `${label}: lista derecha`).toBeLessThanOrEqual(info.viewportWidth + 0.5);
+    for (const item of info.items) {
+      expect(item.left, `${label}: item izquierda`).toBeGreaterThanOrEqual(-0.5);
+      expect(item.right, `${label}: item derecha`).toBeLessThanOrEqual(info.viewportWidth + 0.5);
+      expect(item.scrollWidth, `${label}: item sin recorte`).toBeLessThanOrEqual(item.clientWidth + 1);
+    }
+    for (const body of info.bodies) {
+      expect(body.right, `${label}: texto dentro`).toBeLessThanOrEqual(info.viewportWidth + 0.5);
+      expect(body.scrollWidth, `${label}: texto sin desborde`).toBeLessThanOrEqual(body.clientWidth + 1);
+    }
+    expect(info.pageOverflow, `${label}: overflow de página`).toBeLessThanOrEqual(0);
+    expect(await axeViolations(page), `${label}: axe`).toEqual([]);
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '';
+    });
+  }
+});
+
 test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', async ({ page }) => {
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
@@ -918,11 +1239,36 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
           const titleBox = title.getBoundingClientRect();
           const meta = el.querySelector('.block-meta');
           const metaVisible = meta && getComputedStyle(meta).display !== 'none';
+          const brokenWords = [];
+          const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+          let textNode = null;
+          while (walker.nextNode()) {
+            if (walker.currentNode.nodeValue.trim()) {
+              textNode = walker.currentNode;
+              break;
+            }
+          }
+          if (textNode) {
+            const wordPattern = /\S+/g;
+            let match = null;
+            while ((match = wordPattern.exec(textNode.nodeValue))) {
+              const range = document.createRange();
+              range.setStart(textNode, match.index);
+              range.setEnd(textNode, match.index + match[0].length);
+              const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+              const overflows = rects.some(
+                (rect) => rect.left < titleBox.left - 0.5 || rect.right > titleBox.right + 0.5,
+              );
+              if (rects.length > 1 || overflows) brokenWords.push(match[0]);
+            }
+          }
           return {
             id: el.dataset.blockId,
             day: el.closest('.day-col')?.dataset.day || '',
             title: title.textContent.trim(),
             ariaLabel: el.getAttribute('aria-label') || '',
+            stacked: Boolean(el.closest('.block-stack')),
+            brokenWords,
             box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
             titleBox: { left: titleBox.left, right: titleBox.right, top: titleBox.top, bottom: titleBox.bottom },
             width: box.width,
@@ -951,16 +1297,24 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
             if (a.day !== b.day) continue;
             const overlapX = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
             const overlapY = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
-            if (overlapX > 1 && overlapY > 1) overlaps.push(`${a.id}/${b.id}`);
+            if (overlapX > 0.05 && overlapY > 0.05) overlaps.push(`${a.id}/${b.id}`);
           }
         }
         const scroller = document.querySelector('.calendar-scroll');
+        const scrollerRect = scroller.getBoundingClientRect();
+        const dayColumns = [...document.querySelectorAll('.day-col')].map((day) => {
+          const rect = day.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        });
         return {
           blocks,
           overlaps,
+          dayColumns,
+          stackCount: document.querySelectorAll('.block-stack').length,
           hourHeight: parseFloat(getComputedStyle(document.querySelector('#calendar')).getPropertyValue('--hour-height')),
           pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
           calendarOverflow: scroller.scrollWidth - scroller.clientWidth,
+          scroller: { left: scrollerRect.left, right: scrollerRect.right },
           calendarAria: scroller.getAttribute('aria-label'),
         };
       });
@@ -969,6 +1323,21 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
     expect(desktop.pageOverflow, `${label}: overflow de página`).toBeLessThanOrEqual(0);
     expect(desktop.overlaps, `${label}: solapes`).toEqual([]);
     expect(desktop.hourHeight, `${label}: escala vertical contenida`).toBeLessThan(400);
+    expect(desktop.calendarOverflow, `${label}: sin scroll horizontal interno al 100 %`).toBeLessThanOrEqual(0);
+    expect(desktop.dayColumns.length, `${label}: 7 días`).toBe(7);
+    for (const column of desktop.dayColumns) {
+      expect(column.left, `${label}: día visible por la izquierda`).toBeGreaterThanOrEqual(
+        desktop.scroller.left - 1,
+      );
+      expect(column.right, `${label}: día visible por la derecha`).toBeLessThanOrEqual(
+        desktop.scroller.right + 1,
+      );
+    }
+    expect(desktop.stackCount, `${label}: pila para bloques solapados`).toBeGreaterThan(0);
+    expect(
+      desktop.blocks.filter((block) => block.stacked).map((block) => block.id).sort(),
+      `${label}: los tres bloques solapados comparten pila`,
+    ).toEqual(['overlap-1', 'overlap-2', 'overlap-3']);
     expect(desktop.calendarAria, `${label}: región desplazable anunciada`).toMatch(/desplázate horizontalmente/);
     // Grid rules stay outside axe's background stack: zero-height boxes with a
     // 1 px pseudo-element line, even when wrapped text spans several rows.
@@ -1006,6 +1375,7 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
       );
       expect(block.titleInside, `${label}: título fuera del bloque`).toBe(true);
       expect(block.metaInside, `${label}: meta fuera del bloque`).toBe(true);
+      expect(block.brokenWords, `${label}: palabras partidas en «${block.title}»`).toEqual([]);
       expect(block.ariaLabel, `${label}: nombre accesible incompleto`).toContain(block.title);
     }
     expect(await axeViolations(page), `${label}: axe`).toEqual([]);
@@ -1025,6 +1395,7 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
     const zoomed = await readBlocks();
     expect(zoomed.pageOverflow, `${label} 200 %: overflow`).toBeLessThanOrEqual(0);
     expect(zoomed.overlaps, `${label} 200 %: solapes`).toEqual([]);
+    expect(zoomed.calendarAria, `${label} 200 %: scroll anunciado`).toMatch(/desplázate horizontalmente/);
     for (const block of zoomed.blocks) {
       expect(block.width, `${label} 200 %: ancho`).toBeGreaterThanOrEqual(64);
       expect(block.scrollHeight, `${label} 200 %: recorte`).toBeLessThanOrEqual(
@@ -1032,6 +1403,7 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
       );
       expect(block.titleInside, `${label} 200 %: título fuera`).toBe(true);
       expect(block.metaInside || !block.metaVisible, `${label} 200 %: meta fuera`).toBe(true);
+      expect(block.brokenWords, `${label} 200 %: palabras partidas en «${block.title}»`).toEqual([]);
     }
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '';
@@ -1079,7 +1451,6 @@ test('P2-7 «2 meses» móvil: formas además de color, resumen y scroll anuncia
     await seedTwoMonthEvents(page);
     await page.locator('#viewMonthsBtn').click();
     await expect(page.locator('.months-view')).toBeVisible();
-    await page.waitForTimeout(80);
     const label = `${colorScheme} 390`;
 
     const shapes = await page.evaluate(() => {
@@ -1165,7 +1536,6 @@ test('P2-7 «2 meses» móvil: formas además de color, resumen y scroll anuncia
   await seedTwoMonthEvents(page);
   await page.locator('#viewMonthsBtn').click();
   await expect(page.locator('.months-view')).toBeVisible();
-  await page.waitForTimeout(80);
   const narrow = await page.evaluate(() => {
     const scroller = document.querySelector('.calendar-scroll');
     const hint = document.querySelector('#mobileScrollHint');
@@ -1429,12 +1799,11 @@ test('P2 lows: orden de la barra lateral, escala vertical reversible y zoom CSS 
         .map((item) => item.name),
     };
   });
-  expect(mobileOrder.dom).toEqual(['exams-card', 'plan-card', 'auto-card']);
+  expect(mobileOrder.dom).toEqual(['auto-card', 'exams-card', 'plan-card']);
   expect(mobileOrder.tops).toEqual(mobileOrder.dom);
 
-  // Desktop keeps the reserve card first visually while the DOM order stays mobile-first.
+  // Same DOM and visual order on desktop, and Tab follows it without jumping.
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.waitForTimeout(100);
   const desktopOrder = await page.evaluate(() => {
     const cards = [...document.querySelectorAll('.sidebar .card')];
     return {
@@ -1448,20 +1817,35 @@ test('P2 lows: orden de la barra lateral, escala vertical reversible y zoom CSS 
         .map((item) => item.name),
     };
   });
-  expect(desktopOrder.dom).toEqual(['exams-card', 'plan-card', 'auto-card']);
-  expect(desktopOrder.tops).toEqual(['auto-card', 'exams-card', 'plan-card']);
+  expect(desktopOrder.dom).toEqual(['auto-card', 'exams-card', 'plan-card']);
+  expect(desktopOrder.tops).toEqual(desktopOrder.dom);
+  await page.locator('#autoEnabled').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#autoSubject')).toBeFocused();
+  await page.locator('#addExamBtn').focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#autoEnd')).toBeFocused();
 
   const hourHeight = () =>
     page.evaluate(() =>
       getComputedStyle(document.querySelector('#calendar')).getPropertyValue('--hour-height').trim(),
     );
   const initialHour = await hourHeight();
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = '200%';
+  const growthStyle = await page.addStyleTag({
+    content: '.block-title { font-size: 48px !important; }',
   });
   await expect.poll(hourHeight, { timeout: 5000 }).not.toBe(initialHour);
   const enlargedHour = await hourHeight();
   expect(parseFloat(enlargedHour)).toBeGreaterThan(parseFloat(initialHour));
+  await growthStyle.evaluate((el) => el.remove());
+  await expect.poll(hourHeight, { timeout: 5000 }).toBe(initialHour);
+
+  // 200 % root text widens rem columns as well, so the hour scale stays valid
+  // without overflowing blocks; returning to 100 % keeps the same scale.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await expect.poll(hourHeight, { timeout: 5000 }).toBe(initialHour);
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '';
   });
@@ -1470,7 +1854,9 @@ test('P2 lows: orden de la barra lateral, escala vertical reversible y zoom CSS 
   await page.evaluate(() => {
     document.documentElement.style.zoom = '2';
   });
-  await page.waitForTimeout(250);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   expect(await hourHeight(), 'zoom CSS no infla --hour-height').toBe(initialHour);
   await page.evaluate(() => {
     document.documentElement.style.zoom = '';

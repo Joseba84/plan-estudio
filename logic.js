@@ -643,11 +643,30 @@ export function layoutBlocks(blocks) {
   return result;
 }
 
-// A day column needs room for its overlapping columns: keep each block at
-// least ~68 px wide (plus gutters) instead of squeezing titles into 46 px.
-export function calendarMinWidthRem(maxColumns = 1) {
-  const columns = Math.max(1, Math.floor(Number(maxColumns) || 1));
-  return Math.max(51.25, 3.5 + 7 * columns * 4.75);
+// Adjacent or chained overlapping blocks share a day stack instead of narrow
+// side-by-side columns; keep grouping in one pure helper.
+export function groupOverlapClusters(blocks) {
+  const sorted = [...blocks].sort(
+    (a, b) =>
+      toMinutes(a.start) - toMinutes(b.start) ||
+      toMinutes(b.end) - toMinutes(a.end),
+  );
+  const clusters = [];
+  let current = [];
+  let clusterEnd = -1;
+  for (const block of sorted) {
+    const start = toMinutes(block.start);
+    const end = toMinutes(block.end);
+    if (current.length && start >= clusterEnd) {
+      clusters.push(current);
+      current = [];
+      clusterEnd = -1;
+    }
+    current.push(block);
+    clusterEnd = Math.max(clusterEnd, end);
+  }
+  if (current.length) clusters.push(current);
+  return clusters;
 }
 
 export function getCalendarRange(blocks) {

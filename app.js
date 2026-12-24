@@ -7,7 +7,6 @@ import {
   addDaysDate,
   addMonthsDate,
   buildStudyPlans,
-  calendarMinWidthRem,
   clone,
   countdownLabel,
   dateOfWeekday,
@@ -26,10 +25,10 @@ import {
   getStatsFromBlocks,
   getUpcomingReminders,
   getWeekDateISOs,
+  groupOverlapClusters,
   isDatedBlock,
   isTime,
   isValidDateISO,
-  layoutBlocks,
   normalizeState,
   parseLocalDate,
   examStudyTitle,
@@ -771,7 +770,7 @@ function syncMonthsScrollHint() {
   );
 }
 
-function renderBlock(block, range) {
+function renderBlock(block, range, { stacked = false } = {}) {
   const pxPerMinute = currentHourPx / 60;
   const start = toMinutes(block.start);
   const rangeStart = range.startHour * 60;
@@ -837,7 +836,7 @@ function renderBlock(block, range) {
   return `
     <button
       type="button"
-      class="block block--${block.type}${autoClass}${sizeClass}${block.columns > 1 ? ' block--compact' : ''}${isManual ? ' block--manual' : ''}${isOnce ? ' block--once' : ''}"
+      class="block block--${block.type}${autoClass}${sizeClass}${stacked ? ' block--stacked' : ''}${isManual ? ' block--manual' : ''}${isOnce ? ' block--once' : ''}"
       data-block-id="${escapeHtml(block.id || '')}"
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
@@ -846,7 +845,7 @@ function renderBlock(block, range) {
       data-date="${occurrenceDate}"
       data-minutes="${minutes}"
       ${customSubject ? 'data-subject="true"' : ''}
-      style="--top:${top};--height:${height};--col:${block.column};--cols:${block.columns};${subjectVars}"
+      style="--top:${top};--height:${height};${subjectVars}"
       aria-label="${escapeHtml(ariaLabel)}"
       title="${escapeHtml(ariaLabel)}"
     >
@@ -857,7 +856,7 @@ function renderBlock(block, range) {
       </span>
       <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
       ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
-      ${isManual ? '<span class="block-resize-handle" aria-hidden="true"></span>' : ''}
+      ${isManual && !stacked ? '<span class="block-resize-handle" aria-hidden="true"></span>' : ''}
     </button>`;
 }
 
@@ -912,16 +911,26 @@ function buildWeekCalendarHtml(ctx) {
     const date = parseLocalDate(dateISO);
     const weekday = weekdayFromISO(dateISO);
     const day = dayById(weekday);
-    const laidOut = layoutBlocks(blocksByDate.get(dateISO));
+    const clusters = groupOverlapClusters(blocksByDate.get(dateISO));
     const isToday = dateISO === todayISO;
     const isWeekend = weekday >= 6;
     html += `<div class="day-col${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-day="${weekday}" data-date="${dateISO}" role="group" aria-label="${day.name} ${date.getDate()} ${monthShort(date)}">`;
     html += gridLines;
-    if (laidOut.length === 0) {
+    if (clusters.length === 0) {
       html += `<span class="day-empty">${filterIsActive() ? 'Sin resultados' : 'Hueco libre'}</span>`;
     }
-    for (const block of laidOut) {
-      html += renderBlock(block, range);
+    for (const cluster of clusters) {
+      if (cluster.length === 1) {
+        html += renderBlock(cluster[0], range);
+        continue;
+      }
+      const startMinutes = Math.min(...cluster.map((block) => toMinutes(block.start)));
+      const endMinutes = Math.max(...cluster.map((block) => toMinutes(block.end)));
+      const top = (startMinutes - range.startHour * 60) * (currentHourPx / 60);
+      const spanMinutes = Math.max(15, endMinutes - startMinutes);
+      html += `<div class="block-stack" data-minutes="${spanMinutes}" style="--top:${top}px">`;
+      for (const block of cluster) html += renderBlock(block, range, { stacked: true });
+      html += '</div>';
     }
     html += '</div>';
   }
@@ -954,23 +963,20 @@ function blockContentHeight(el) {
 // min-height) also lets the grid shrink again when text or zoom returns.
 function syncWeekHourScale() {
   let needed = BASE_HOUR_PX;
+  for (const stack of calendar.querySelectorAll('.block-stack')) {
+    const minutes = Number(stack.dataset.minutes);
+    if (!Number.isFinite(minutes) || minutes <= 0) continue;
+    const height = stack.offsetHeight + 2;
+    if (height > 0) needed = Math.max(needed, Math.ceil((height * 60) / minutes));
+  }
   for (const el of calendar.querySelectorAll('.block')) {
+    if (el.closest('.block-stack')) continue;
     const minutes = Number(el.dataset.minutes);
     if (!Number.isFinite(minutes) || minutes <= 0) continue;
-    const height = blockContentHeight(el);
+    const height = blockContentHeight(el) + 2;
     if (height > 0) needed = Math.max(needed, Math.ceil((height * 60) / minutes));
   }
   return needed;
-}
-
-function weekMaxColumns(blocksByDate) {
-  let maxColumns = 1;
-  for (const blocks of blocksByDate.values()) {
-    for (const laidOut of layoutBlocks(blocks)) {
-      if (laidOut.columns > maxColumns) maxColumns = laidOut.columns;
-    }
-  }
-  return maxColumns;
 }
 
 let lastWeekCalendarCtx = null;
@@ -1004,7 +1010,13 @@ function observeWeekScale() {
     });
   }
   weekScaleObserver.disconnect();
-  for (const el of calendar.querySelectorAll('.block')) weekScaleObserver.observe(el);
+  for (const el of calendar.querySelectorAll('.block')) {
+    weekScaleObserver.observe(el);
+    for (const child of el.querySelectorAll('.block-head, .block-title, .block-time, .block-meta')) {
+      weekScaleObserver.observe(child);
+    }
+  }
+  for (const stack of calendar.querySelectorAll('.block-stack')) weekScaleObserver.observe(stack);
 }
 
 function renderWeekCalendar(ctx) {
@@ -1014,10 +1026,6 @@ function renderWeekCalendar(ctx) {
   lastWeekRange = range;
   const totalHours = range.endHour - range.startHour;
   calendar.style.setProperty('--total-hours', String(totalHours));
-  calendar.style.setProperty(
-    '--calendar-min-width',
-    `${calendarMinWidthRem(weekMaxColumns(weekData.blocksByDate))}rem`,
-  );
 
   let hourPx = BASE_HOUR_PX;
   for (let pass = 0; pass < 3; pass += 1) {
@@ -1441,7 +1449,6 @@ function renderCalendar(ctx) {
     clearWeekScaleObserver();
     calendar.style.removeProperty('--total-hours');
     calendar.style.removeProperty('--hour-height');
-    calendar.style.removeProperty('--calendar-min-width');
     renderMonthsView(ctx);
     return;
   }
@@ -1449,7 +1456,6 @@ function renderCalendar(ctx) {
     clearWeekScaleObserver();
     calendar.style.removeProperty('--total-hours');
     calendar.style.removeProperty('--hour-height');
-    calendar.style.removeProperty('--calendar-min-width');
     renderMobileWeekCalendar(ctx);
     return;
   }
@@ -2255,6 +2261,7 @@ function clearFormError() {
 function positionFormErrorNear(element) {
   const anchor = element.closest('.field') || element;
   anchor.after(formError);
+  return anchor;
 }
 
 function showFormError(message, field) {
@@ -2262,6 +2269,7 @@ function showFormError(message, field) {
   formError.hidden = false;
   if (field === 'days' || field === 'day') {
     fDays.classList.add('is-invalid');
+    fDays.setAttribute('aria-invalid', 'true');
     fDays.setAttribute('aria-describedby', 'formError');
     const firstDayInput = fDays.querySelector('input[type="checkbox"]');
     if (firstDayInput) {
@@ -2269,8 +2277,8 @@ function showFormError(message, field) {
       firstDayInput.setAttribute('aria-describedby', 'formError');
       firstDayInput.focus();
     }
-    positionFormErrorNear(fDays);
-    keepClearOfActions(formError);
+    const anchor = positionFormErrorNear(fDays);
+    keepClearOfActions(anchor, formError);
     return;
   }
   const fieldMap = {
@@ -2290,8 +2298,8 @@ function showFormError(message, field) {
     target.setAttribute('aria-invalid', 'true');
     target.setAttribute('aria-describedby', 'formError');
     target.focus();
-    positionFormErrorNear(target);
-    keepClearOfActions(formError);
+    const anchor = positionFormErrorNear(target);
+    keepClearOfActions(anchor, formError);
   }
 }
 
@@ -3801,11 +3809,27 @@ blockForm.addEventListener('input', () => {
   if (!formError.hidden) clearFormError();
 });
 
-// Scrolls the block dialog so `element` is not hidden behind the sticky
-// actions (Chromium ignores scroll-padding when scrolling to the focused element).
-function keepClearOfActions(element) {
-  const covered = element.getBoundingClientRect().bottom - modalActions.getBoundingClientRect().top;
-  if (covered > 0) blockDialog.scrollTop += covered + 8;
+// Scrolls the block dialog so the focused field and its validation notice are
+// visible between the dialog top and the sticky actions.
+function keepClearOfActions(element, companion = null) {
+  const rects = [element, companion]
+    .filter(Boolean)
+    .map((item) => item.getBoundingClientRect());
+  if (!rects.length) return;
+  const top = Math.min(...rects.map((rect) => rect.top));
+  const bottom = Math.max(...rects.map((rect) => rect.bottom));
+  const margin = 8;
+  const visibleTop = Math.max(blockDialog.getBoundingClientRect().top, 0) + margin;
+  const dialogRect = blockDialog.getBoundingClientRect();
+  const visibleBottom = modalActions.getBoundingClientRect().top - margin;
+  let delta = 0;
+  if (bottom > visibleBottom) delta += bottom - visibleBottom;
+  if (top - delta < visibleTop) delta -= visibleTop - (top - delta);
+  if (delta !== 0) {
+    // CSS zoom scales getBoundingClientRect but not scrollTop units.
+    const scale = blockDialog.offsetHeight ? dialogRect.height / blockDialog.offsetHeight : 1;
+    blockDialog.scrollTop += delta / (scale || 1);
+  }
 }
 
 blockForm.addEventListener('focusin', (event) => {
