@@ -171,7 +171,7 @@ async function seedTwoMonthEvents(page) {
       }),
       base({
         id: 'ev-exam-2',
-        title: 'Examen de Historia',
+        title: 'Parcial de Historia',
         type: 'examen',
         subject: 'Historia',
         day: 2,
@@ -820,6 +820,7 @@ test('P2-7 «2 meses» móvil: formas además de color, resumen y scroll anuncia
     expect(await items.count(), `${label}: resumen con eventos`).toBeGreaterThan(0);
     expect(await summary.locator('.months-summary-item--exam').count(), `${label}: exámenes en resumen`).toBeGreaterThan(0);
     expect(await summary.locator('.months-summary-item--plan').count(), `${label}: sesiones en resumen`).toBeGreaterThan(0);
+    await expect(summary, `${label}: título propio del examen`).toContainText('Parcial de Historia');
     for (const text of await items.allTextContents()) {
       expect(text, `${label}: resumen con tipo y fecha`).toMatch(/Examen|Sesión de estudio/);
       expect(text).toMatch(/\d{1,2}:\d{2}/);

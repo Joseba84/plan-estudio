@@ -1066,7 +1066,7 @@ function renderMonthsView(ctx) {
         date: block.date,
         start: block.start,
         end: block.end,
-        title: block.subject ? `Examen de ${block.subject}` : block.title,
+        title: block.title,
         examId: block.id,
       });
     }
