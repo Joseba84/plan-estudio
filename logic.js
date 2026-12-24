@@ -643,6 +643,13 @@ export function layoutBlocks(blocks) {
   return result;
 }
 
+// A day column needs room for its overlapping columns: keep each block at
+// least ~68 px wide (plus gutters) instead of squeezing titles into 46 px.
+export function calendarMinWidthRem(maxColumns = 1) {
+  const columns = Math.max(1, Math.floor(Number(maxColumns) || 1));
+  return Math.max(51.25, 3.5 + 7 * columns * 4.75);
+}
+
 export function getCalendarRange(blocks) {
   let startHour = 8;
   let endHour = 21;

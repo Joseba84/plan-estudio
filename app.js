@@ -7,6 +7,7 @@ import {
   addDaysDate,
   addMonthsDate,
   buildStudyPlans,
+  calendarMinWidthRem,
   clone,
   countdownLabel,
   dateOfWeekday,
@@ -836,7 +837,7 @@ function renderBlock(block, range) {
   return `
     <button
       type="button"
-      class="block block--${block.type}${autoClass}${sizeClass}${isManual ? ' block--manual' : ''}${isOnce ? ' block--once' : ''}"
+      class="block block--${block.type}${autoClass}${sizeClass}${block.columns > 1 ? ' block--compact' : ''}${isManual ? ' block--manual' : ''}${isOnce ? ' block--once' : ''}"
       data-block-id="${escapeHtml(block.id || '')}"
       data-auto="${isAuto ? 'true' : 'false'}"
       data-plan="${isPlan ? 'true' : 'false'}"
@@ -883,6 +884,15 @@ function buildWeekCalendarHtml(ctx) {
       </div>`;
   }
 
+  const totalHours = range.endHour - range.startHour;
+  const gridLines = (() => {
+    let lines = '<div class="day-lines" aria-hidden="true">';
+    for (let slot = 0; slot < totalHours * 2; slot += 1) {
+      lines += `<span class="day-line${slot % 2 === 0 ? ' day-line--hour' : ''}"></span>`;
+    }
+    return `${lines}</div>`;
+  })();
+
   html += '</div><div class="calendar-body">';
   html += '<div class="time-gutter" aria-hidden="true">';
 
@@ -904,6 +914,7 @@ function buildWeekCalendarHtml(ctx) {
     const isToday = dateISO === todayISO;
     const isWeekend = weekday >= 6;
     html += `<div class="day-col${isToday ? ' is-today' : ''}${isWeekend ? ' is-weekend' : ''}" data-day="${weekday}" data-date="${dateISO}" role="group" aria-label="${day.name} ${date.getDate()} ${monthShort(date)}">`;
+    html += gridLines;
     if (laidOut.length === 0) {
       html += `<span class="day-empty">${filterIsActive() ? 'Sin resultados' : 'Hueco libre'}</span>`;
     }
@@ -917,18 +928,47 @@ function buildWeekCalendarHtml(ctx) {
   return html;
 }
 
+function blockContentHeight(el) {
+  const style = getComputedStyle(el);
+  let height =
+    parseFloat(style.paddingTop) +
+    parseFloat(style.paddingBottom) +
+    parseFloat(style.borderTopWidth) +
+    parseFloat(style.borderBottomWidth);
+  let visible = 0;
+  for (const child of el.children) {
+    const childStyle = getComputedStyle(child);
+    if (childStyle.position === 'absolute' || childStyle.display === 'none') continue;
+    height += child.offsetHeight;
+    visible += 1;
+  }
+  if (visible > 1) height += (parseFloat(style.rowGap) || 0) * (visible - 1);
+  return height;
+}
+
 // One vertical scale for the whole week keeps every block aligned with its
 // hour and tall enough for its wrapped text, so contiguous blocks never
-// overlap at 100 % or 200 % text size.
+// overlap at 100 % or 200 % text size. Content height (not the rendered
+// min-height) also lets the grid shrink again when text or zoom returns.
 function syncWeekHourScale() {
   let needed = BASE_HOUR_PX;
   for (const el of calendar.querySelectorAll('.block')) {
     const minutes = Number(el.dataset.minutes);
     if (!Number.isFinite(minutes) || minutes <= 0) continue;
-    const height = el.getBoundingClientRect().height;
+    const height = blockContentHeight(el);
     if (height > 0) needed = Math.max(needed, Math.ceil((height * 60) / minutes));
   }
   return needed;
+}
+
+function weekMaxColumns(blocksByDate) {
+  let maxColumns = 1;
+  for (const blocks of blocksByDate.values()) {
+    for (const laidOut of layoutBlocks(blocks)) {
+      if (laidOut.columns > maxColumns) maxColumns = laidOut.columns;
+    }
+  }
+  return maxColumns;
 }
 
 let lastWeekCalendarCtx = null;
@@ -949,7 +989,7 @@ function observeWeekScale() {
   if (!weekScaleObserver) {
     weekScaleObserver = new ResizeObserver(() => {
       if (blockResizeInProgress || !lastWeekCalendarCtx || weekScaleFrame) return;
-      if (syncWeekHourScale() <= currentHourPx) return;
+      if (syncWeekHourScale() === currentHourPx) return;
       weekScaleFrame = requestAnimationFrame(() => {
         weekScaleFrame = 0;
         if (blockResizeInProgress || !lastWeekCalendarCtx) return;
@@ -972,6 +1012,10 @@ function renderWeekCalendar(ctx) {
   lastWeekRange = range;
   const totalHours = range.endHour - range.startHour;
   calendar.style.setProperty('--total-hours', String(totalHours));
+  calendar.style.setProperty(
+    '--calendar-min-width',
+    `${calendarMinWidthRem(weekMaxColumns(weekData.blocksByDate))}rem`,
+  );
 
   let hourPx = BASE_HOUR_PX;
   for (let pass = 0; pass < 3; pass += 1) {
@@ -999,8 +1043,63 @@ function renderMonthsView(ctx) {
 
   const months = [twoMonthStart, addMonthsDate(twoMonthStart, 1)];
   // On mobile the whole day cell is the button, so events are decorative dots
-  // and their summary goes into the day's accessible name.
+  // and their summary goes into the day's accessible name. A short list below
+  // the grid spells out the next exams and study sessions.
   const compact = isMobileLayout();
+  const rangeStartISO = toLocalDateISO(twoMonthStart);
+  const rangeEndISO = toLocalDateISO(addMonthsDate(twoMonthStart, 2));
+  const summaryEvents = [];
+  if (compact) {
+    for (const block of state.blocks) {
+      if (
+        block.type !== 'examen' ||
+        !isValidDateISO(block.date) ||
+        block.date < todayISO ||
+        block.date < rangeStartISO ||
+        block.date >= rangeEndISO ||
+        !matchesFilter(block)
+      ) {
+        continue;
+      }
+      summaryEvents.push({
+        kind: 'exam',
+        date: block.date,
+        start: block.start,
+        end: block.end,
+        title: block.subject ? `Examen de ${block.subject}` : block.title,
+        examId: block.id,
+      });
+    }
+    for (const plan of plans) {
+      for (const session of plan.sessions) {
+        if (
+          session.date < todayISO ||
+          session.date < rangeStartISO ||
+          session.date >= rangeEndISO ||
+          !matchesFilter({
+            type: 'plan',
+            title: session.title,
+            subject: session.subject,
+          })
+        ) {
+          continue;
+        }
+        summaryEvents.push({
+          kind: 'plan',
+          date: session.date,
+          start: session.start,
+          end: session.end,
+          title: session.title,
+        });
+      }
+    }
+    summaryEvents.sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        toMinutes(a.start) - toMinutes(b.start) ||
+        a.title.localeCompare(b.title, 'es'),
+    );
+  }
   let html = '<div class="months-view">';
 
   for (const monthDate of months) {
@@ -1106,6 +1205,67 @@ function renderMonthsView(ctx) {
     }
 
     html += '</div></section>';
+  }
+
+  if (compact) {
+    const exams = summaryEvents.filter((item) => item.kind === 'exam');
+    const sessions = summaryEvents.filter((item) => item.kind === 'plan');
+    const chosenExams = exams.slice(0, 2);
+    const chosenSessions = sessions.slice(0, Math.max(0, 3 - chosenExams.length));
+    const visibleSummary = [...chosenExams, ...chosenSessions].sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        toMinutes(a.start) - toMinutes(b.start) ||
+        a.title.localeCompare(b.title, 'es'),
+    );
+    const hiddenSummary = summaryEvents.length - visibleSummary.length;
+    html += `
+      <section class="months-summary" aria-labelledby="monthsSummaryTitle">
+        <div class="months-summary-head">
+          <h4 id="monthsSummaryTitle">Próximos exámenes y sesiones</h4>
+          <ul class="months-legend" aria-label="Clave de formas">
+            <li><span class="months-key months-key--exam" aria-hidden="true"></span>Examen</li>
+            <li><span class="months-key months-key--plan" aria-hidden="true"></span>Sesión de estudio</li>
+            <li><span class="months-key months-key--routine" aria-hidden="true"></span>Rutina semanal</li>
+          </ul>
+        </div>`;
+    if (visibleSummary.length === 0) {
+      html += `<p class="months-summary-empty">${
+        filterIsActive()
+          ? 'Sin resultados con el filtro.'
+          : 'Sin exámenes ni sesiones en estos dos meses.'
+      }</p>`;
+    } else {
+      html += '<ul class="months-summary-list">';
+      for (const item of visibleSummary) {
+        const dateLabel = formatSessionDate(item.date);
+        const timeLabel = formatTimeRange(item.start, item.end);
+        const kindLabel = item.kind === 'exam' ? 'Examen' : 'Sesión de estudio';
+        html += `
+          <li>
+            <button
+              type="button"
+              class="months-summary-item months-summary-item--${item.kind}"
+              ${item.kind === 'exam' ? `data-exam-id="${escapeHtml(item.examId)}"` : `data-plan-date="${escapeHtml(item.date)}"`}
+            >
+              <span class="months-summary-icon" aria-hidden="true">
+                <svg class="icon"><use href="#${item.kind === 'exam' ? 'i-exam' : 'i-book'}"></use></svg>
+              </span>
+              <span class="months-summary-body">
+                <strong>${escapeHtml(item.title)}</strong>
+                <span class="months-summary-meta"><span class="months-summary-kind months-summary-kind--${item.kind}">${kindLabel}</span> · ${escapeHtml(dateLabel)} · ${escapeHtml(timeLabel)}</span>
+              </span>
+            </button>
+          </li>`;
+      }
+      html += '</ul>';
+      if (hiddenSummary > 0) {
+        html += `<p class="months-summary-more">Y ${hiddenSummary} ${
+          hiddenSummary === 1 ? 'evento más' : 'eventos más'
+        } en el calendario.</p>`;
+      }
+    }
+    html += '</section>';
   }
 
   html += '</div>';
@@ -1279,6 +1439,7 @@ function renderCalendar(ctx) {
     clearWeekScaleObserver();
     calendar.style.removeProperty('--total-hours');
     calendar.style.removeProperty('--hour-height');
+    calendar.style.removeProperty('--calendar-min-width');
     renderMonthsView(ctx);
     return;
   }
@@ -1286,6 +1447,7 @@ function renderCalendar(ctx) {
     clearWeekScaleObserver();
     calendar.style.removeProperty('--total-hours');
     calendar.style.removeProperty('--hour-height');
+    calendar.style.removeProperty('--calendar-min-width');
     renderMobileWeekCalendar(ctx);
     return;
   }
@@ -1773,6 +1935,7 @@ function renderLive() {
     state.blocks.length === 0 && !state.autoStudy.enabled && !filterIsActive();
   if (emptyOnboarding) emptyOnboarding.hidden = !isEmpty;
   if (plannerCard) plannerCard.classList.toggle('is-empty', isEmpty);
+  document.body.classList.toggle('has-empty-plan', isEmpty);
   queueReminderRefresh();
 }
 
@@ -2073,22 +2236,35 @@ function updateTypeUI(type) {
 function clearFormError() {
   formError.hidden = true;
   formError.textContent = '';
+  if (formError.parentElement !== modalActions) modalActions.prepend(formError);
   blockForm.querySelectorAll('[aria-invalid="true"]').forEach((element) => {
     element.removeAttribute('aria-invalid');
+  });
+  blockForm.querySelectorAll('[aria-describedby="formError"]').forEach((element) => {
+    element.removeAttribute('aria-describedby');
   });
   fDays.classList.remove('is-invalid');
 }
 
 // The notice grows the sticky actions. focus() does not fire focusin on a
 // field that already had it (e.g. Enter pressed in it), so keep it clear here.
+// The message also sits right under the field it belongs to, so the error and
+// the field are read together; the sticky actions stay visible below.
+function positionFormErrorNear(element) {
+  const anchor = element.closest('.field') || element;
+  anchor.after(formError);
+}
+
 function showFormError(message, field) {
   formError.textContent = message;
   formError.hidden = false;
   if (field === 'days' || field === 'day') {
     fDays.classList.add('is-invalid');
+    fDays.setAttribute('aria-describedby', 'formError');
     const firstDayInput = fDays.querySelector('input[type="checkbox"]');
     if (firstDayInput) firstDayInput.focus();
-    keepClearOfActions(fDays);
+    positionFormErrorNear(fDays);
+    keepClearOfActions(formError);
     return;
   }
   const fieldMap = {
@@ -2106,8 +2282,10 @@ function showFormError(message, field) {
   const target = fieldMap[field];
   if (target) {
     target.setAttribute('aria-invalid', 'true');
+    target.setAttribute('aria-describedby', 'formError');
     target.focus();
-    keepClearOfActions(target);
+    positionFormErrorNear(target);
+    keepClearOfActions(formError);
   }
 }
 
@@ -2278,11 +2456,15 @@ function closeBlockDialog() {
 function clearProfileError() {
   profileError.hidden = true;
   profileError.textContent = '';
+  newProfileName.removeAttribute('aria-invalid');
+  newProfileName.removeAttribute('aria-describedby');
 }
 
 function showProfileError(message) {
   profileError.textContent = message;
   profileError.hidden = false;
+  newProfileName.setAttribute('aria-invalid', 'true');
+  newProfileName.setAttribute('aria-describedby', 'profileError');
 }
 
 function renderProfileBar() {
@@ -2537,6 +2719,8 @@ function renderShareDialogImport(shared) {
   shareDialogTitle.textContent = 'Te han compartido un plan';
   const stats = summarizePlan(shared.state);
   const current = getActiveProfile();
+  const blockWord = stats.blocks === 1 ? 'bloque' : 'bloques';
+  const examWord = stats.exams === 1 ? 'examen' : 'exámenes';
 
   shareDialogContent.innerHTML = `
     <div class="share-profile-line">
@@ -2549,19 +2733,19 @@ function renderShareDialogImport(shared) {
     <div class="share-import-summary">
       <div class="share-stat">
         <strong>${stats.blocks}</strong>
-        <span>bloques</span>
+        <span>${blockWord}</span>
       </div>
       <div class="share-stat">
         <strong>${stats.exams}</strong>
-        <span>exámenes</span>
+        <span>${examWord}</span>
       </div>
       <div class="share-stat">
         <strong>${shared.state.autoStudy?.enabled ? 'Sí' : 'No'}</strong>
-        <span>reserva auto</span>
+        <span>reserva automática</span>
       </div>
     </div>
     <p class="share-import-text">
-      Puedes guardar este plan en un perfil nuevo (recomendado) o sustituir el plan del
+      Puedes guardar este plan en un perfil nuevo (recomendado) o sustituir los bloques del
       perfil activo «${escapeHtml(current.name)}». Se importarán los bloques y la
       configuración de reserva automática.
     </p>
@@ -2570,8 +2754,8 @@ function renderShareDialogImport(shared) {
         <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
         Crear perfil nuevo con este plan
       </button>
-      <button type="button" class="btn btn-ghost" data-share-action="import-overwrite">
-        Sustituir el plan de «${escapeHtml(current.name)}»
+      <button type="button" class="btn btn-danger-ghost" data-share-action="import-overwrite">
+        Sustituir los bloques de «${escapeHtml(current.name)}»
       </button>
       <button type="button" class="btn btn-ghost" data-share-action="import-cancel">
         Cancelar
@@ -3172,13 +3356,13 @@ calendar.addEventListener('click', (event) => {
   }
   if (event.target.closest('.block-resize-handle')) return;
   if (viewMode === 'twoMonths') {
-    const examChip = event.target.closest('.month-event--exam');
+    const examChip = event.target.closest('.month-event--exam, .months-summary-item--exam');
     if (examChip) {
       const exam = state.blocks.find((block) => block.id === examChip.dataset.examId);
       if (exam) openBlockDialog({ mode: 'edit', block: exam });
       return;
     }
-    const planChip = event.target.closest('.month-event--plan');
+    const planChip = event.target.closest('.month-event--plan, .months-summary-item--plan');
     if (planChip) {
       goToWeekOfDate(planChip.dataset.planDate);
       return;

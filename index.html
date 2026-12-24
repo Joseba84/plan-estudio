@@ -131,19 +131,6 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button
-            type="button"
-            class="btn btn-ghost btn-icon-only"
-            id="themeToggleBtn"
-            aria-label="Cambiar a tema oscuro"
-            title="Cambiar tema"
-          >
-            <svg class="icon" aria-hidden="true"><use id="themeIconUse" href="#i-moon"></use></svg>
-          </button>
-          <button type="button" class="btn btn-ghost" id="printBtn" aria-label="Imprimir horario">
-            <svg class="icon" aria-hidden="true"><use href="#i-print"></use></svg>
-            <span class="btn-label">Imprimir</span>
-          </button>
           <button type="button" class="btn btn-primary" id="addBtn">
             <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
             Nuevo bloque
@@ -151,7 +138,7 @@
         </div>
       </header>
 
-      <div class="profile-bar" role="region" aria-label="Perfil">
+      <div class="profile-bar" role="region" aria-label="Perfil y herramientas">
         <div class="profile-bar-main">
           <button
             type="button"
@@ -167,6 +154,8 @@
             </span>
             <svg class="icon profile-chevron" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
           </button>
+        </div>
+        <div class="profile-bar-tools">
           <button
             type="button"
             class="share-plan-btn"
@@ -177,9 +166,23 @@
             <svg class="icon" aria-hidden="true"><use href="#i-share"></use></svg>
             <span class="share-plan-btn-label">Compartir<span class="share-label-extra"> plan</span></span>
           </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-icon-only"
+            id="themeToggleBtn"
+            aria-label="Cambiar a tema oscuro"
+            title="Cambiar tema"
+          >
+            <svg class="icon" aria-hidden="true"><use id="themeIconUse" href="#i-moon"></use></svg>
+          </button>
+          <button type="button" class="btn btn-ghost" id="printBtn" aria-label="Imprimir horario">
+            <svg class="icon" aria-hidden="true"><use href="#i-print"></use></svg>
+            <span class="btn-label">Imprimir</span>
+          </button>
         </div>
-        <span class="profile-note">Cada perfil guarda su propio plan en este navegador</span>
       </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
       <main class="layout">
         <section class="planner-card" aria-labelledby="plannerTitle">
@@ -322,6 +325,32 @@
         </section>
 
         <aside class="sidebar" aria-label="Ajustes, exámenes y plan de estudio">
+          <section class="card exams-card" aria-labelledby="examsTitle">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">No se te escape nada</p>
+                <h2 id="examsTitle">Exámenes</h2>
+              </div>
+              <span class="count-badge" id="examCount">0</span>
+            </div>
+            <ul class="exam-list" id="examList"></ul>
+            <button type="button" class="btn btn-soft btn-full" id="addExamBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+              Añadir examen
+            </button>
+          </section>
+
+          <section class="card plan-card" aria-labelledby="planTitle">
+            <div class="card-head">
+              <div>
+                <p class="eyebrow">Cuándo y cuánto estudiar</p>
+                <h2 id="planTitle">Plan de estudio</h2>
+              </div>
+              <span class="count-badge count-badge--plan" id="planCount" title="Sesiones planificadas">0</span>
+            </div>
+            <div class="plan-list" id="planList"></div>
+          </section>
+
           <section class="card auto-card" aria-labelledby="autoTitle">
             <div class="card-head">
               <div>
@@ -371,32 +400,6 @@
               <p class="auto-note" id="autoNote" aria-live="polite"></p>
               <button type="button" class="link-btn auto-restore-btn" id="restoreAutoBtn" hidden></button>
             </div>
-          </section>
-
-          <section class="card exams-card" aria-labelledby="examsTitle">
-            <div class="card-head">
-              <div>
-                <p class="eyebrow">No se te escape nada</p>
-                <h2 id="examsTitle">Exámenes</h2>
-              </div>
-              <span class="count-badge" id="examCount">0</span>
-            </div>
-            <ul class="exam-list" id="examList"></ul>
-            <button type="button" class="btn btn-soft btn-full" id="addExamBtn">
-              <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-              Añadir examen
-            </button>
-          </section>
-
-          <section class="card plan-card" aria-labelledby="planTitle">
-            <div class="card-head">
-              <div>
-                <p class="eyebrow">Cuándo y cuánto estudiar</p>
-                <h2 id="planTitle">Plan de estudio</h2>
-              </div>
-              <span class="count-badge count-badge--plan" id="planCount" title="Sesiones planificadas">0</span>
-            </div>
-            <div class="plan-list" id="planList"></div>
           </section>
         </aside>
       </main>
@@ -727,7 +730,7 @@
       <div class="profile-modal-body">
         <div class="modal-head">
           <div>
-            <p class="eyebrow">Persistencia por usuario</p>
+            <p class="eyebrow">Tus perfiles</p>
             <h2 id="profileDialogTitle">Perfiles</h2>
           </div>
           <button type="button" class="icon-btn" id="closeProfileDialog" aria-label="Cerrar perfiles">
@@ -760,7 +763,7 @@
           <p class="form-error" id="profileError" role="alert" hidden></p>
         </form>
         <div class="profile-backup">
-          <p class="field-label">Copia de seguridad del perfil</p>
+          <p class="field-label">Guardar una copia (JSON)</p>
           <div class="profile-backup-actions">
             <button type="button" class="btn btn-ghost" id="exportProfileBtn">
               <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
@@ -874,8 +877,6 @@
       <option value="Filosofía"></option>
       <option value="Tecnología"></option>
     </datalist>
-
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="app.js"></script>
   </body>

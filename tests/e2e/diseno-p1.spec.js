@@ -1478,10 +1478,11 @@ test('P1-4 .card-head: switch y contadores comparten fila con el título en layo
         };
       }),
     );
+    // DOM order follows the mobile visual order; desktop reorders reserve first via CSS.
     expect(cards.map((card) => card.card), label).toEqual([
-      'auto-card',
       'exams-card',
       'plan-card',
+      'auto-card',
     ]);
     for (const card of cards) {
       expect(card.wrapped, `${label}: ${card.card} parte el control a otra fila`).toBe(false);
@@ -1518,7 +1519,7 @@ test('P1-4 foco al cruzar 920: filtros, búsqueda y tipos conservan foco y valor
 
   await page.locator('#searchInput').fill('Historia');
   await expect(page.locator('#searchInput')).toBeFocused();
-  await page.waitForTimeout(250);
+  await expect(page.locator('#filterCount')).toHaveText('1 activo');
   await page.setViewportSize({ width: 390, height: 844 });
   await settleBreakpoint(true);
   await expect(page.locator('.filters-summary')).toBeFocused();

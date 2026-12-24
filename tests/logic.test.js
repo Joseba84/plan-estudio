@@ -8,6 +8,7 @@ import {
   PLAN_WINDOW,
   blocksOverlap,
   buildStudyPlans,
+  calendarMinWidthRem,
   clone,
   contrastRatio,
   countdownLabel,
@@ -335,6 +336,17 @@ test('layoutBlocks places overlapping blocks in columns', () => {
   assert.notEqual(a.column, b.column);
   assert.equal(c.columns, 1);
   assert.equal(c.column, 0);
+});
+
+test('calendarMinWidthRem keeps overlapping columns at least 64 px wide', () => {
+  assert.equal(calendarMinWidthRem(1), 51.25);
+  assert.equal(calendarMinWidthRem(0), 51.25);
+  assert.equal(calendarMinWidthRem('nope'), 51.25);
+  assert.equal(calendarMinWidthRem(2), 70);
+  assert.equal(calendarMinWidthRem(3), 103.25);
+  const calendarWidth = calendarMinWidthRem(3) * 16;
+  const dayWidth = (calendarWidth - 3.5 * 16) / 7;
+  assert.ok(dayWidth / 3 - 8 >= 64);
 });
 
 test('calendar range expands for early or late manual blocks', () => {
