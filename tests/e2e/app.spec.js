@@ -346,11 +346,29 @@ test('arrastrar y redimensionar bloques en escritorio', async ({ page }) => {
   const block = page.locator('.block--clase').first();
   const blockBox = await block.boundingBox();
   const targetCol = page.locator('.day-col[data-day="3"]');
-  const colBox = await targetCol.boundingBox();
+  // Derive drop points from the rendered hour scale so the drag keeps working
+  // with taller text, zoom or Linux font metrics instead of assuming 60 px/h.
+  const columnTimePoint = async (minutes) => {
+    const colBox = await targetCol.boundingBox();
+    const { startHour, hourHeight } = await page.evaluate(() => {
+      const firstLabel = document.querySelector('.time-gutter .time-label');
+      return {
+        startHour: Number((firstLabel?.textContent || '08:00').split(':')[0]),
+        hourHeight: parseFloat(
+          getComputedStyle(document.querySelector('#calendar')).getPropertyValue('--hour-height'),
+        ),
+      };
+    });
+    return {
+      x: colBox.x + colBox.width / 2,
+      y: colBox.y + ((minutes / 60 - startHour) * hourHeight),
+    };
+  };
 
   await page.mouse.move(blockBox.x + blockBox.width / 2, blockBox.y + blockBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(colBox.x + colBox.width / 2, colBox.y + 120 + 3, { steps: 8 });
+  const dropPoint = await columnTimePoint(10 * 60);
+  await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 8 });
   await page.mouse.up();
   await expect(page.locator('#blockDialog')).not.toBeVisible();
 
@@ -359,12 +377,19 @@ test('arrastrar y redimensionar bloques en escritorio', async ({ page }) => {
   expect(moved.day).toBe(3);
   expect(moved.start).toBe('10:00');
   expect(moved.end).toBe('11:30');
+  // A toast that animates layout properties would move the grid under the
+  // pointer between showing the notice and resizing the block.
+  const toastTransition = await page
+    .locator('#toast')
+    .evaluate((el) => getComputedStyle(el).transitionProperty);
+  expect(toastTransition).not.toMatch(/margin|padding|height/);
 
   const movedBlock = page.locator('.day-col[data-day="3"] .block--clase');
   const handleBox = await movedBlock.locator('.block-resize-handle').boundingBox();
+  const resizePoint = await columnTimePoint(12 * 60);
   await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2 + 30, { steps: 5 });
+  await page.mouse.move(handleBox.x + handleBox.width / 2, resizePoint.y, { steps: 5 });
   await page.mouse.up();
   state = await readActiveState(page);
   moved = state.blocks.find((item) => item.title === 'Clase particular');

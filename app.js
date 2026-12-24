@@ -885,10 +885,12 @@ function buildWeekCalendarHtml(ctx) {
   }
 
   const totalHours = range.endHour - range.startHour;
+  const lineSlots = totalHours * 2;
   const gridLines = (() => {
     let lines = '<div class="day-lines" aria-hidden="true">';
-    for (let slot = 0; slot < totalHours * 2; slot += 1) {
-      lines += `<span class="day-line${slot % 2 === 0 ? ' day-line--hour' : ''}"></span>`;
+    for (let slot = 0; slot < lineSlots; slot += 1) {
+      const top = (slot * 100) / lineSlots;
+      lines += `<span class="day-line${slot % 2 === 0 ? ' day-line--hour' : ''}" style="top:${top}%"></span>`;
     }
     return `${lines}</div>`;
   })();

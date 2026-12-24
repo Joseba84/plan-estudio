@@ -699,6 +699,28 @@ test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', 
     expect(desktop.overlaps, `${label}: solapes`).toEqual([]);
     expect(desktop.hourHeight, `${label}: escala vertical contenida`).toBeLessThan(400);
     expect(desktop.calendarAria, `${label}: región desplazable anunciada`).toMatch(/desplázate horizontalmente/);
+    // Grid rules stay outside axe's background stack: zero-height boxes with a
+    // 1 px pseudo-element line, even when wrapped text spans several rows.
+    const dayLines = await page.evaluate(() =>
+      [...document.querySelectorAll('.day-line')].map((line) => {
+        const rule = getComputedStyle(line, '::before');
+        return {
+          height: line.getBoundingClientRect().height,
+          ruleHeight: rule.height,
+          ruleColor: rule.backgroundColor,
+        };
+      }),
+    );
+    expect(dayLines.length, `${label}: líneas de rejilla`).toBeGreaterThan(0);
+    expect(
+      dayLines.every(
+        (line) =>
+          line.height === 0 &&
+          line.ruleHeight === '1px' &&
+          line.ruleColor !== 'rgba(0, 0, 0, 0)',
+      ),
+      `${label}: líneas decorativas con caja de altura 0`,
+    ).toBe(true);
     const ids = desktop.blocks.map((block) => block.id);
     for (const id of ['overlap-1', 'overlap-2', 'overlap-3', 'long-history', 'long-philosophy']) {
       expect(ids, `${label}: falta ${id}`).toContain(id);

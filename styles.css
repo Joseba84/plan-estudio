@@ -663,13 +663,27 @@ svg.svg-sprite {
   pointer-events: none;
 }
 
+/* Zero-height hit boxes: the 1px rules are pseudo-elements, so axe's background
+   stack is one element per day even when text wraps across several lines. */
 .day-line {
-  flex: 1 1 0;
-  border-top: 1px solid var(--line-soft);
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
 }
 
-.day-line--hour {
-  border-top-color: var(--line);
+.day-line::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--line-soft);
+}
+
+.day-line--hour::before {
+  background: var(--line);
 }
 
 .day-col.is-weekend {
@@ -2875,11 +2889,9 @@ svg.svg-sprite {
   text-align: center;
   opacity: 0;
   pointer-events: none;
-  transition:
-    max-height 0.2s ease,
-    margin 0.2s ease,
-    padding 0.2s ease,
-    opacity 0.2s ease;
+  /* Only fade opacity: animating height/margin moved the grid under the
+     pointer while dragging or resizing. */
+  transition: opacity 0.2s ease;
 }
 
 .toast.is-visible {
