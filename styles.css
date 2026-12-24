@@ -1136,6 +1136,9 @@ svg.svg-sprite {
 .month-routine .legend-dot {
   width: 6px;
   height: 6px;
+  /* Same neutral ink as the «Rutina semanal» legend key; the accessible name
+     and tooltip still list the routine block types. */
+  background: var(--type-auto);
 }
 
 /* Compact mobile legend and upcoming-events list for the two-month view. */
@@ -1214,7 +1217,6 @@ svg.svg-sprite {
   flex-direction: column;
   margin: 0;
   padding: 0;
-  overflow: hidden;
   list-style: none;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -1223,6 +1225,18 @@ svg.svg-sprite {
 
 .months-summary-list li + li {
   border-top: 1px solid var(--line);
+}
+
+/* Round the clickable ends instead of clipping the list, so the 3 px focus
+   outline and its 2 px offset are never cut off at the panel edges. */
+.months-summary-list li:first-child .months-summary-item {
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+
+.months-summary-list li:last-child .months-summary-item {
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
 }
 
 .months-summary-item {
@@ -2871,8 +2885,11 @@ svg.svg-sprite {
 /* ---------- Toast ---------- */
 
 .toast {
-  position: relative;
-  z-index: 1;
+  /* Sticky under the top edge keeps the notice visible when the page is
+     scrolled down without covering the header or primary actions at the top. */
+  position: sticky;
+  top: var(--space-2);
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;

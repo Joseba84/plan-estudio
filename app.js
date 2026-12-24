@@ -1212,7 +1212,7 @@ function renderMonthsView(ctx) {
   if (compact) {
     const exams = summaryEvents.filter((item) => item.kind === 'exam');
     const sessions = summaryEvents.filter((item) => item.kind === 'plan');
-    const chosenExams = exams.slice(0, 2);
+    const chosenExams = exams.slice(0, 3);
     const chosenSessions = sessions.slice(0, Math.max(0, 3 - chosenExams.length));
     const visibleSummary = [...chosenExams, ...chosenSessions].sort(
       (a, b) =>
@@ -2264,7 +2264,11 @@ function showFormError(message, field) {
     fDays.classList.add('is-invalid');
     fDays.setAttribute('aria-describedby', 'formError');
     const firstDayInput = fDays.querySelector('input[type="checkbox"]');
-    if (firstDayInput) firstDayInput.focus();
+    if (firstDayInput) {
+      firstDayInput.setAttribute('aria-invalid', 'true');
+      firstDayInput.setAttribute('aria-describedby', 'formError');
+      firstDayInput.focus();
+    }
     positionFormErrorNear(fDays);
     keepClearOfActions(formError);
     return;

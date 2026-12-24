@@ -203,6 +203,119 @@ async function seedTwoMonthEvents(page) {
   await page.waitForTimeout(150);
 }
 
+async function seedScrollableDay(page) {
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    const base = (overrides = {}) => ({
+      id: `scroll-${Math.random().toString(36).slice(2, 8)}`,
+      title: 'Bloque',
+      type: 'estudio',
+      subject: '',
+      day: 2,
+      start: '09:00',
+      end: '10:00',
+      location: '',
+      notes: '',
+      date: '',
+      studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
+      ...overrides,
+    });
+    data.subjectStyles = data.subjectStyles || {};
+    data.subjectStyles.Historia = { color: '#0057ff', tag: 'Hi' };
+    data.blocks = Array.from({ length: 8 }, (_, index) =>
+      base({
+        id: `scroll-block-${index}`,
+        title: `Bloque ${index + 1} de estudio con un título largo para hacer scroll`,
+        type: 'estudio',
+        subject: 'Historia',
+        day: 2,
+        start: `${String(8 + index).padStart(2, '0')}:00`,
+        end: `${String(9 + index).padStart(2, '0')}:00`,
+        location: 'Aula 2B',
+        notes: 'Nota larga para que el panel del día y la página tengan altura suficiente.',
+      }),
+    );
+    data.autoStudy.enabled = false;
+    data.skippedAutoDates = [];
+    data.skippedPlanSessions = [];
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(150);
+}
+
+async function seedExamOnlyMonths(page) {
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    const base = (overrides = {}) => ({
+      id: `ev-${Math.random().toString(36).slice(2, 8)}`,
+      title: 'Bloque',
+      type: 'estudio',
+      subject: '',
+      day: 2,
+      start: '09:00',
+      end: '10:00',
+      location: '',
+      notes: '',
+      date: '',
+      studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
+      ...overrides,
+    });
+    data.subjectStyles = data.subjectStyles || {};
+    data.subjectStyles.Matemáticas = { color: '#00c853', tag: 'Mat' };
+    data.blocks = [
+      ...[
+        ['2026-12-23', 'Examen de Física'],
+        ['2026-12-28', 'Examen de Química'],
+        ['2027-01-05', 'Examen de Historia'],
+        ['2027-01-15', 'Examen de Filosofía'],
+      ].map(([date, title], index) =>
+        base({
+          id: `exam-only-${index}`,
+          title,
+          type: 'examen',
+          subject: title.replace('Examen de ', ''),
+          day: 2,
+          start: '09:00',
+          end: '10:30',
+          date,
+          studyPlan: false,
+        }),
+      ),
+      base({
+        id: 'routine-class',
+        title: 'Clase semanal de Matemáticas',
+        type: 'clase',
+        subject: 'Matemáticas',
+        day: 2,
+        start: '11:00',
+        end: '12:30',
+        location: 'Aula 1',
+      }),
+    ];
+    data.autoStudy.enabled = false;
+    data.skippedAutoDates = [];
+    data.skippedPlanSessions = [];
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(150);
+}
+
 function parseRgb(value) {
   const match = String(value).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
   if (!match) throw new Error(`Color no reconocido: ${value}`);
@@ -515,7 +628,7 @@ test('P2-6 estados y contraste: reserva desactivada, perfil vacío y toast sin t
         profileBottom,
       };
     });
-    expect(geometry.position, `${colorScheme}: toast en flujo`).toBe('relative');
+    expect(geometry.position, `${colorScheme}: toast sticky`).toBe('sticky');
     expect(Object.values(geometry.overlaps), `${colorScheme}: toast sin solapes`).toEqual([
       false,
       false,
@@ -628,6 +741,164 @@ test('P2-6 microcopy, peligro, perfiles y error junto al campo', async ({ page }
     await page.locator('#cancelBtn').click();
     await page.waitForSelector('#blockDialog', { state: 'hidden' });
   }
+
+  // Days error describes the group and the focused checkbox, and is announced.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+  await page.locator('.mobile-add-btn').click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#fTitle').fill('Sin días');
+  await page.locator('#fDays input[type="checkbox"]').evaluateAll((inputs) => {
+    inputs.forEach((input) => {
+      input.checked = false;
+    });
+  });
+  await page.locator('#saveBtn').click();
+  await expect(page.locator('#formError')).toHaveText('Selecciona al menos un día.');
+  await expect(page.locator('#fDays')).toHaveClass(/is-invalid/);
+  await expect(page.locator('#fDays')).toHaveAttribute('aria-describedby', 'formError');
+  const firstDayInput = page.locator('#fDays input[type="checkbox"]').first();
+  await expect(firstDayInput).toBeFocused();
+  await expect(firstDayInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(firstDayInput).toHaveAttribute('aria-describedby', 'formError');
+  expect(await axeViolations(page), 'error de días: axe').toEqual([]);
+  await page.locator('#cancelBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+});
+
+test('P2-6 toast sticky: visible al guardar desde abajo sin tapar cabecera ni CTA', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+  await seedScrollableDay(page);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.scrollY), 'página con scroll real').toBeGreaterThan(400);
+
+  await page.locator('.mobile-block').last().click();
+  await page.waitForSelector('#blockDialog[open]');
+  await page.locator('#fTitle').fill('Bloque 8 editado');
+  await page.locator('#saveBtn').click();
+  await page.waitForSelector('#blockDialog', { state: 'hidden' });
+  const toast = page.locator('#toast');
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Bloque actualizado');
+  await expect(toast).toHaveAttribute('role', 'status');
+
+  const geometry = await page.evaluate(() => {
+    const toastEl = document.querySelector('#toast');
+    const rect = toastEl.getBoundingClientRect();
+    const overlap = (a, b) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const visibleControls = [...document.querySelectorAll('#addBtn, .mobile-add-btn, #emptyAddBtn')]
+      .map((el) => ({ el, rect: el.getBoundingClientRect(), styles: getComputedStyle(el) }))
+      .filter(
+        ({ rect, styles }) =>
+          styles.display !== 'none' &&
+          styles.visibility !== 'hidden' &&
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.bottom > 0 &&
+          rect.top < window.innerHeight,
+      )
+      .map(({ rect: box }) => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom }));
+    const header = document
+      .querySelector('.topbar')
+      .getBoundingClientRect();
+    return {
+      position: getComputedStyle(toastEl).position,
+      scrollY: window.scrollY,
+      toastBox: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      blockCtaOverlaps: visibleControls.filter((box) => overlap(rect, box)),
+      headerOverlap: overlap(rect, header),
+    };
+  });
+  expect(geometry.position, 'toast sticky').toBe('sticky');
+  expect(geometry.scrollY, 'scroll conservado').toBeGreaterThan(400);
+  expect(geometry.toastBox.top, 'toast arriba visible').toBeGreaterThanOrEqual(0);
+  expect(geometry.toastBox.left, 'toast izquierda visible').toBeGreaterThanOrEqual(0);
+  expect(geometry.toastBox.bottom, 'toast abajo visible').toBeLessThanOrEqual(
+    geometry.viewport.height,
+  );
+  expect(geometry.toastBox.right, 'toast derecha visible').toBeLessThanOrEqual(
+    geometry.viewport.width,
+  );
+  expect(geometry.blockCtaOverlaps, 'toast sin tapar CTA visibles').toEqual([]);
+  expect(geometry.headerOverlap, 'toast sin tapar cabecera').toBe(false);
+  expect(await axeViolations(page), 'toast con scroll: axe').toEqual([]);
+});
+
+test('P2-7 «2 meses» resumen: 3 exámenes, rutina coherente y foco sin recorte', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freshPage(page);
+  await seedExamOnlyMonths(page);
+  await page.locator('#viewMonthsBtn').click();
+  await expect(page.locator('.months-view')).toBeVisible();
+  await page.waitForTimeout(80);
+  const summary = page.locator('.months-summary');
+  await expect(summary).toBeVisible();
+
+  // Up to 3 events in total: four exams and no sessions show three exams.
+  const items = summary.locator('.months-summary-item');
+  expect(await items.count(), 'resumen completa 3').toBe(3);
+  expect(await summary.locator('.months-summary-item--exam').count(), '3 exámenes').toBe(3);
+  expect(await summary.locator('.months-summary-item--plan').count(), 'sin sesiones').toBe(0);
+  await expect(summary).toContainText('Y 1 evento más en el calendario.');
+
+  // Routine key and routine markers use the same neutral ink.
+  const routine = await page.evaluate(() => {
+    const key = document.querySelector('.months-key--routine');
+    const dots = [...document.querySelectorAll('.month-routine .legend-dot')];
+    return {
+      key: getComputedStyle(key).backgroundColor,
+      dots: dots.map((dot) => getComputedStyle(dot).backgroundColor),
+    };
+  });
+  expect(routine.dots.length, 'marcas de rutina visibles').toBeGreaterThan(0);
+  expect(routine.key, 'clave de rutina con color').not.toBe('rgba(0, 0, 0, 0)');
+  expect(
+    new Set([routine.key, ...routine.dots]).size,
+    'clave y marcas de rutina con la misma tinta',
+  ).toBe(1);
+
+  // Focus ring is not clipped by the summary panel.
+  await page.locator('.month-day:not([tabindex="-1"])').last().focus();
+  await page.keyboard.press('Tab');
+  await expect(items.first()).toBeFocused();
+  const focus = await items.first().evaluate((el) => {
+    const styles = getComputedStyle(el);
+    const list = el.closest('.months-summary-list');
+    let clippedAncestor = null;
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      const nodeStyles = getComputedStyle(node);
+      if (
+        ['hidden', 'clip'].includes(nodeStyles.overflowX) ||
+        ['hidden', 'clip'].includes(nodeStyles.overflowY)
+      ) {
+        clippedAncestor = node.className || node.tagName;
+        break;
+      }
+    }
+    return {
+      outline: `${styles.outlineWidth} ${styles.outlineStyle} ${styles.outlineColor}`,
+      offset: styles.outlineOffset,
+      focusVisible: el.matches(':focus-visible'),
+      listOverflow: list ? getComputedStyle(list).overflow : '',
+      clippedAncestor,
+    };
+  });
+  expect(focus.focusVisible, 'foco visible por teclado').toBe(true);
+  expect(focus.outline, 'anillo de foco de 3 px').toMatch(/^3px solid rgb\(/);
+  expect(focus.offset, 'offset de foco').toBe('2px');
+  expect(focus.listOverflow, 'lista sin recorte').not.toBe('hidden');
+  expect(focus.clippedAncestor, 'ningún ancestro recorta el anillo').toBeNull();
+  expect(await axeViolations(page), 'resumen 3 exámenes: axe').toEqual([]);
 });
 
 test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', async ({ page }) => {
