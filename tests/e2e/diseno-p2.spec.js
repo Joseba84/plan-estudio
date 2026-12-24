@@ -2051,3 +2051,119 @@ test('P2 lows: orden de la barra lateral, escala vertical reversible y zoom CSS 
     document.documentElement.style.zoom = '';
   });
 });
+
+test('P2 lows 1280 texto 200 %: sidebar sin palabras partidas, plan vacío entero y #planList enfocable', async ({
+  page,
+}) => {
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await freshPage(page);
+    const label = `${colorScheme} 1280`;
+    const desktopSidebar = await page.locator('.sidebar').evaluate((el) => el.getBoundingClientRect().width);
+    expect(desktopSidebar, `${label}: sidebar 288 px al 100 %`).toBeCloseTo(288, 0);
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+
+    const sidebar = await page.evaluate(() => {
+      const root = document.querySelector('.sidebar');
+      const rootRect = root.getBoundingClientRect();
+      const brokenWords = [];
+      const overflowing = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!node.nodeValue.trim()) continue;
+        const el = node.parentElement;
+        if (!el || el.closest('[hidden]') || el.closest('[aria-hidden="true"]')) continue;
+        const style = getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const wordPattern = /\S+/g;
+        let match;
+        while ((match = wordPattern.exec(node.nodeValue))) {
+          const range = document.createRange();
+          range.setStart(node, match.index);
+          range.setEnd(node, match.index + match[0].length);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          if (rects.length > 1) brokenWords.push({ word: match[0], cls: el.className || el.tagName });
+          if (rects.some((rect) => rect.left < rootRect.left - 0.5 || rect.right > rootRect.right + 0.5)) {
+            overflowing.push({ word: match[0], cls: el.className || el.tagName });
+          }
+        }
+      }
+      const planList = document.querySelector('#planList');
+      const listRect = planList.getBoundingClientRect();
+      const emptyP = planList.querySelector('.plan-empty p');
+      const emptyRect = emptyP?.getBoundingClientRect();
+      return {
+        sidebarWidth: rootRect.width,
+        brokenWords,
+        overflowing,
+        pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        cardsClipX: [...root.querySelectorAll('.card')].some(
+          (card) => card.scrollWidth > card.clientWidth + 1,
+        ),
+        planList: {
+          role: planList.getAttribute('role'),
+          ariaLabel: planList.getAttribute('aria-label'),
+          tabIndex: planList.tabIndex,
+          clientHeight: planList.clientHeight,
+          scrollHeight: planList.scrollHeight,
+          overflowY: getComputedStyle(planList).overflowY,
+          text: planList.innerText.replace(/\s+/g, ' ').trim(),
+          emptyInside: Boolean(
+            emptyRect &&
+              emptyRect.left >= listRect.left - 0.5 &&
+              emptyRect.right <= listRect.right + 0.5 &&
+              emptyRect.top >= listRect.top - 0.5 &&
+              emptyRect.bottom <= listRect.bottom + 0.5,
+          ),
+        },
+      };
+    });
+
+    expect(sidebar.sidebarWidth, `${label} 200 %: sidebar acompaña al texto`).toBeGreaterThan(480);
+    expect(sidebar.brokenWords, `${label} 200 %: palabras partidas en sidebar`).toEqual([]);
+    expect(sidebar.overflowing, `${label} 200 %: texto fuera de la sidebar`).toEqual([]);
+    expect(sidebar.cardsClipX, `${label} 200 %: tarjeta recorta en horizontal`).toBe(false);
+    expect(sidebar.pageOverflow, `${label} 200 %: overflow de página`).toBeLessThanOrEqual(0);
+    expect(sidebar.planList.role, `${label} 200 %: región con rol`).toBe('region');
+    expect(sidebar.planList.ariaLabel, `${label} 200 %: región con nombre`).toBeTruthy();
+    expect(sidebar.planList.tabIndex, `${label} 200 %: región enfocable`).toBe(0);
+    expect(sidebar.planList.text, `${label} 200 %: mensaje completo`).toContain(
+      'Añade un examen con fecha y calcularemos cuándo estudiar según tus huecos libres.',
+    );
+    expect(sidebar.planList.emptyInside, `${label} 200 %: mensaje vacío dentro`).toBe(true);
+    expect(sidebar.planList.scrollHeight, `${label} 200 %: plan vacío sin recorte`).toBeLessThanOrEqual(
+      sidebar.planList.clientHeight + 1,
+    );
+
+    // Keyboard reaches the scroll region and shows the project focus ring.
+    await page.locator('#addExamBtn').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#planList'), `${label} 200 %: foco por teclado`).toBeFocused();
+    const ring = await page.locator('#planList').evaluate((el) => {
+      const styles = getComputedStyle(el);
+      return {
+        width: styles.outlineWidth,
+        style: styles.outlineStyle,
+        offset: styles.outlineOffset,
+        color: styles.outlineColor,
+      };
+    });
+    expect(ring.width, `${label} 200 %: anillo 3 px`).toBe('3px');
+    expect(ring.style, `${label} 200 %: anillo sólido`).toBe('solid');
+    expect(ring.offset, `${label} 200 %: offset 2 px`).toBe('2px');
+    expect(ring.color, `${label} 200 %: anillo visible`).not.toBe('rgba(0, 0, 0, 0)');
+    expect(await axeViolations(page), `${label} 200 %: axe`).toEqual([]);
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+    });
+  }
+});

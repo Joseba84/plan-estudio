@@ -302,7 +302,9 @@ svg.svg-sprite {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 288px;
+  /* Grow the sidebar with the root text size so headings keep whole words
+     at 200 % text; at 100 % it stays exactly 288 px. */
+  grid-template-columns: minmax(0, 1fr) minmax(288px, 16rem);
   gap: var(--space-4);
   align-items: start;
 }
@@ -1704,11 +1706,19 @@ svg.svg-sprite {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-height: 390px;
+  /* 390 px at 100 % root text; scales with text so the empty message stays
+     whole at 200 %, with keyboard scrolling for longer plans. */
+  max-height: 24.375rem;
   overflow-y: auto;
   padding-right: 2px;
   scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
+}
+
+.plan-list:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 .plan-empty {
@@ -3977,7 +3987,7 @@ body.has-empty-plan #addBtn:hover {
 
 @media (max-width: 1080px) {
   .layout {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 16rem);
   }
 }
 
