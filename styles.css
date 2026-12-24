@@ -4797,6 +4797,10 @@ body.has-empty-plan #addBtn:hover {
     left: 0;
     width: 100%;
     max-width: 100cqw;
+    /* Horizontal breathing room keeps the 3 px focus ring and its 2 px
+       offset inside the horizontal-scroll viewport around the summary. */
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
   }
 
   .month-title {

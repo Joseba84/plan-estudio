@@ -856,7 +856,7 @@ function renderBlock(block, range, { stacked = false } = {}) {
       </span>
       <span class="block-time">${formatTimeRange(block.start, block.end)}</span>
       ${meta ? `<span class="block-meta">${escapeHtml(meta)}</span>` : ''}
-      ${isManual && !stacked ? '<span class="block-resize-handle" aria-hidden="true"></span>' : ''}
+      ${isManual ? '<span class="block-resize-handle" aria-hidden="true"></span>' : ''}
     </button>`;
 }
 
@@ -928,7 +928,7 @@ function buildWeekCalendarHtml(ctx) {
       const endMinutes = Math.max(...cluster.map((block) => toMinutes(block.end)));
       const top = (startMinutes - range.startHour * 60) * (currentHourPx / 60);
       const spanMinutes = Math.max(15, endMinutes - startMinutes);
-      html += `<div class="block-stack" data-minutes="${spanMinutes}" style="--top:${top}px">`;
+      html += `<div class="block-stack" data-minutes="${spanMinutes}" style="--top:${top}">`;
       for (const block of cluster) html += renderBlock(block, range, { stacked: true });
       html += '</div>';
     }
@@ -3116,6 +3116,7 @@ function startBlockResize(event, block, blockEl) {
   const startMinutes = toMinutes(block.start);
   const originalEnd = toMinutes(block.end);
   const maxEnd = Math.floor((23 * 60 + 59) / 15) * 15;
+  const isStacked = Boolean(blockEl.closest('.block-stack'));
   let active = false;
   let ghost = null;
   let newEnd = originalEnd;
@@ -3132,12 +3133,23 @@ function startBlockResize(event, block, blockEl) {
       document.body.appendChild(ghost);
     }
     moveEvent.preventDefault();
-    const rawMinutes = ((moveEvent.clientY - rect.top) / rect.height) * totalMinutes;
-    const snapped = Math.round(rawMinutes / 15) * 15;
-    newEnd = Math.max(
-      startMinutes + 15,
-      Math.min(maxEnd, range.startHour * 60 + snapped),
-    );
+    if (isStacked) {
+      // Stacked rows sit in content order, not on their time line; measure the
+      // drag delta from the handle instead of the pointer's column position.
+      const deltaMinutes = ((moveEvent.clientY - startY) / rect.height) * totalMinutes;
+      const snappedDelta = Math.round(deltaMinutes / 15) * 15;
+      newEnd = Math.max(
+        startMinutes + 15,
+        Math.min(maxEnd, originalEnd + snappedDelta),
+      );
+    } else {
+      const rawMinutes = ((moveEvent.clientY - rect.top) / rect.height) * totalMinutes;
+      const snapped = Math.round(rawMinutes / 15) * 15;
+      newEnd = Math.max(
+        startMinutes + 15,
+        Math.min(maxEnd, range.startHour * 60 + snapped),
+      );
+    }
     const height = Math.max((newEnd - startMinutes) * (currentHourPx / 60), 22);
     blockEl.style.setProperty('--height', String(height));
     ghost.textContent = `${block.start} – ${fromMinutes(newEnd)}`;

@@ -29,7 +29,6 @@ import {
   getRecurringBlocks,
   getWeekDateISOs,
   getWeekStats,
-  layoutBlocks,
   liveSkippedPlanSessions,
   normalizeState,
   parseLocalDate,
@@ -319,23 +318,6 @@ test('stats include manual and automatic blocks', () => {
   assert.equal(stats.studyMinutes, 720);
   assert.equal(stats.totalMinutes, 810);
   assert.equal(stats.examCount, 0);
-});
-
-test('layoutBlocks places overlapping blocks in columns', () => {
-  const blocks = [
-    { id: 'a', start: '16:00', end: '17:00' },
-    { id: 'b', start: '16:30', end: '17:30' },
-    { id: 'c', start: '17:30', end: '18:00' },
-  ];
-  const layout = layoutBlocks(blocks);
-  const a = layout.find((block) => block.id === 'a');
-  const b = layout.find((block) => block.id === 'b');
-  const c = layout.find((block) => block.id === 'c');
-  assert.equal(a.columns, 2);
-  assert.equal(b.columns, 2);
-  assert.notEqual(a.column, b.column);
-  assert.equal(c.columns, 1);
-  assert.equal(c.column, 0);
 });
 
 test('groupOverlapClusters groups chained overlaps and keeps adjacent blocks apart', () => {

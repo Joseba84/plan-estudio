@@ -367,6 +367,45 @@ function smallControls(page) {
   });
 }
 
+const summaryRingInfo = (item) =>
+  item.evaluate((el) => {
+    const styles = getComputedStyle(el);
+    const outlineWidth = parseFloat(styles.outlineWidth) || 0;
+    const outlineOffset = parseFloat(styles.outlineOffset) || 0;
+    const ringPad = outlineWidth + outlineOffset;
+    const itemRect = el.getBoundingClientRect();
+    const list = el.closest('.months-summary-list');
+    const clippedAncestors = [];
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      const nodeStyles = getComputedStyle(node);
+      const overflowValues = [nodeStyles.overflowX, nodeStyles.overflowY];
+      if (!overflowValues.some((value) => ['hidden', 'clip', 'auto', 'scroll'].includes(value))) {
+        continue;
+      }
+      const rect = node.getBoundingClientRect();
+      const left = rect.left + node.clientLeft;
+      const top = rect.top + node.clientTop;
+      const right = left + node.clientWidth;
+      const bottom = top + node.clientHeight;
+      if (
+        itemRect.left - ringPad < left - 0.5 ||
+        itemRect.right + ringPad > right + 0.5 ||
+        itemRect.top - ringPad < top - 0.5 ||
+        itemRect.bottom + ringPad > bottom + 0.5
+      ) {
+        clippedAncestors.push(node.className || node.tagName);
+      }
+    }
+    return {
+      outline: `${styles.outlineWidth} ${styles.outlineStyle} ${styles.outlineColor}`,
+      offset: styles.outlineOffset,
+      ringPad,
+      focusVisible: el.matches(':focus-visible'),
+      listOverflow: list ? getComputedStyle(list).overflow : '',
+      clippedAncestors,
+    };
+  });
+
 const visibleFilledPrimaryCount = (page) =>
   page.evaluate(() => {
     const visible = (el) => {
@@ -716,7 +755,7 @@ test('P2-5/P1 narrow 160: plan, filtros activos y materias sin controles <44 ni 
   expect(await axeViolations(page), '160 materias: axe').toEqual([]);
 });
 
-test('P2-6 estados y contraste: reserva desactivada, perfil vacío y toast sin tapar nada', async ({
+test('P2-6 estados y contraste: reserva desactivada, perfil vacío y toast en reposo sin tapar cabecera/CTA', async ({
   page,
 }) => {
   for (const colorScheme of ['light', 'dark']) {
@@ -806,7 +845,7 @@ test('P2-6 estados y contraste: reserva desactivada, perfil vacío y toast sin t
       };
     });
     expect(geometry.position, `${colorScheme}: toast sticky`).toBe('sticky');
-    expect(Object.values(geometry.overlaps), `${colorScheme}: toast sin solapes`).toEqual([
+    expect(Object.values(geometry.overlaps), `${colorScheme}: toast en reposo sin tapar cabecera/CTA`).toEqual([
       false,
       false,
       false,
@@ -1008,7 +1047,7 @@ test('P2-6 error de título visible a 160×284 y con CSS zoom 2 sobre 320', asyn
   }
 });
 
-test('P2-6 toast sticky: visible al guardar desde abajo sin tapar cabecera ni CTA', async ({
+test('P2-6 toast sticky: visible al guardar desde abajo, con solape transitorio de contenido y sin tapar cabecera ni CTA', async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
@@ -1048,16 +1087,24 @@ test('P2-6 toast sticky: visible al guardar desde abajo sin tapar cabecera ni CT
     const header = document
       .querySelector('.topbar')
       .getBoundingClientRect();
+    const contentOverlaps = [...document.querySelectorAll('.mobile-block')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((box) => box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight)
+      .filter((box) => overlap(rect, box)).length;
     return {
       position: getComputedStyle(toastEl).position,
+      pointerEvents: getComputedStyle(toastEl).pointerEvents,
       scrollY: window.scrollY,
       toastBox: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
       viewport: { width: window.innerWidth, height: window.innerHeight },
       blockCtaOverlaps: visibleControls.filter((box) => overlap(rect, box)),
       headerOverlap: overlap(rect, header),
+      contentOverlaps,
     };
   });
   expect(geometry.position, 'toast sticky').toBe('sticky');
+  expect(geometry.pointerEvents, 'toast no bloquea interacción').toBe('none');
+  expect(geometry.contentOverlaps, 'toast sticky con solape transitorio de contenido').toBeGreaterThan(0);
   expect(geometry.scrollY, 'scroll conservado').toBeGreaterThan(400);
   expect(geometry.toastBox.top, 'toast arriba visible').toBeGreaterThanOrEqual(0);
   expect(geometry.toastBox.left, 'toast izquierda visible').toBeGreaterThanOrEqual(0);
@@ -1111,34 +1158,42 @@ test('P2-7 «2 meses» resumen: 3 exámenes, rutina coherente y foco sin recorte
   await page.locator('.month-day:not([tabindex="-1"])').last().focus();
   await page.keyboard.press('Tab');
   await expect(items.first()).toBeFocused();
-  const focus = await items.first().evaluate((el) => {
-    const styles = getComputedStyle(el);
-    const list = el.closest('.months-summary-list');
-    let clippedAncestor = null;
-    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
-      const nodeStyles = getComputedStyle(node);
-      if (
-        ['hidden', 'clip'].includes(nodeStyles.overflowX) ||
-        ['hidden', 'clip'].includes(nodeStyles.overflowY)
-      ) {
-        clippedAncestor = node.className || node.tagName;
-        break;
-      }
-    }
-    return {
-      outline: `${styles.outlineWidth} ${styles.outlineStyle} ${styles.outlineColor}`,
-      offset: styles.outlineOffset,
-      focusVisible: el.matches(':focus-visible'),
-      listOverflow: list ? getComputedStyle(list).overflow : '',
-      clippedAncestor,
-    };
-  });
+  const focus = await summaryRingInfo(items.first());
   expect(focus.focusVisible, 'foco visible por teclado').toBe(true);
   expect(focus.outline, 'anillo de foco de 3 px').toMatch(/^3px solid rgb\(/);
   expect(focus.offset, 'offset de foco').toBe('2px');
   expect(focus.listOverflow, 'lista sin recorte').not.toBe('hidden');
-  expect(focus.clippedAncestor, 'ningún ancestro recorta el anillo').toBeNull();
+  expect(focus.clippedAncestors, 'ningún ancestro (incluido scroll auto) recorta el anillo').toEqual([]);
   expect(await axeViolations(page), 'resumen 3 exámenes: axe').toEqual([]);
+});
+
+test('P2-7 resumen «2 meses»: anillo de foco completo dentro del scroller a 390/320/160', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 568 },
+    { width: 160, height: 284 },
+  ]) {
+    const label = `${viewport.width}px`;
+    await page.setViewportSize(viewport);
+    await freshPage(page);
+    await seedTwoMonthEvents(page);
+    await page.locator('#viewMonthsBtn').click();
+    await expect(page.locator('.months-view')).toBeVisible();
+    const summary = page.locator('.months-summary');
+    await expect(summary).toBeVisible();
+    await page.locator('.month-day:not([tabindex="-1"])').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(summary.locator('.months-summary-item').first()).toBeFocused();
+    const focus = await summaryRingInfo(summary.locator('.months-summary-item').first());
+    expect(focus.focusVisible, `${label}: foco visible`).toBe(true);
+    expect(focus.outline, `${label}: anillo 3 px`).toMatch(/^3px solid rgb\(/);
+    expect(focus.offset, `${label}: offset 2 px`).toBe('2px');
+    expect(focus.clippedAncestors, `${label}: anillo dentro de todo scroller`).toEqual([]);
+    expect(await axeViolations(page), `${label}: axe`).toEqual([]);
+  }
 });
 
 test('P2-7 «2 meses» con CSS zoom 2 sobre 320/360: resumen dentro y sin recorte', async ({
@@ -1220,6 +1275,131 @@ test('P2-7 «2 meses» con CSS zoom 2 sobre 320/360: resumen dentro y sin recort
       document.documentElement.style.zoom = '';
     });
   }
+});
+
+test('P2-7 pilas: dos clústeres en el mismo día se colocan a su hora al 100 % y 200 %', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+  await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    const key = `plan-estudio-data-v1:${active}`;
+    const data = JSON.parse(localStorage.getItem(key));
+    const base = (overrides = {}) => ({
+      id: `stack-${Math.random().toString(36).slice(2, 6)}`,
+      title: 'Bloque',
+      type: 'estudio',
+      subject: '',
+      day: 2,
+      start: '09:00',
+      end: '10:00',
+      location: '',
+      notes: '',
+      date: '',
+      studyHours: null,
+      seriesId: '',
+      reminderMinutes: null,
+      studyWindowStart: '',
+      studyWindowEnd: '',
+      maxDailyMinutes: null,
+      ...overrides,
+    });
+    data.subjectStyles = data.subjectStyles || {};
+    data.blocks = [
+      base({ id: 'cluster-a1', title: 'Clase de Matemáticas A', type: 'clase', subject: 'Matemáticas', start: '09:00', end: '10:00', location: 'Aula 1' }),
+      base({ id: 'cluster-a2', title: 'Estudio de Física A', type: 'estudio', subject: 'Física', start: '09:00', end: '10:00', location: 'Biblioteca' }),
+      base({ id: 'cluster-b1', title: 'Clase de Historia B', type: 'clase', subject: 'Historia', start: '14:00', end: '15:00', location: 'Aula 2' }),
+      base({ id: 'cluster-b2', title: 'Estudio de Química B', type: 'estudio', subject: 'Química', start: '14:00', end: '15:00', location: 'Laboratorio' }),
+    ];
+    data.autoStudy.enabled = false;
+    data.skippedAutoDates = [];
+    data.skippedPlanSessions = [];
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  const dayColumn = page.locator('.day-col[data-day="2"]');
+  await expect(dayColumn.locator('.block-stack')).toHaveCount(2);
+
+  const readStacks = () =>
+    page.evaluate(() => {
+      const hourPx = parseFloat(
+        getComputedStyle(document.querySelector('#calendar')).getPropertyValue('--hour-height'),
+      );
+      const startHour = Number(
+        document.querySelector('.time-gutter .time-label').textContent.split(':')[0],
+      );
+      const col = document.querySelector('.day-col[data-day="2"]');
+      const colTop = col.getBoundingClientRect().top;
+      const stacks = [...col.querySelectorAll('.block-stack')].map((stack) => {
+        const ids = [...stack.querySelectorAll('.block')].map((block) => block.dataset.blockId);
+        const startMinutes = Math.min(
+          ...ids.map((id) => (id.startsWith('cluster-a') ? 9 * 60 : 14 * 60)),
+        );
+        const expected = colTop + ((startMinutes - startHour * 60) / 60) * hourPx;
+        const top = stack.getBoundingClientRect().top;
+        return { ids, top, expected, delta: Math.abs(top - expected) };
+      });
+      return { hourPx, stacks };
+    });
+
+  const assertStacksAtTime = async (label) => {
+    await expect
+      .poll(
+        async () => {
+          const { stacks } = await readStacks();
+          return stacks.length === 2 && stacks.every((stack) => stack.delta <= 1.25);
+        },
+        { timeout: 5000 },
+      )
+      .toBe(true);
+    const { hourPx, stacks } = await readStacks();
+    const first = stacks.find((stack) => stack.ids.some((id) => id.startsWith('cluster-a')));
+    const second = stacks.find((stack) => stack.ids.some((id) => id.startsWith('cluster-b')));
+    expect(first.delta, `${label}: pila 09:00 en su hora`).toBeLessThanOrEqual(1.25);
+    expect(second.delta, `${label}: pila 14:00 en su hora`).toBeLessThanOrEqual(1.25);
+    expect(first.top, `${label}: primera pila arriba`).toBeGreaterThan(0);
+    expect(
+      Math.abs(second.top - first.top - 5 * hourPx),
+      `${label}: 5 horas de separación entre pilas`,
+    ).toBeLessThanOrEqual(1.5);
+  };
+
+  await assertStacksAtTime('100 %');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+  });
+  await assertStacksAtTime('200 %');
+});
+
+test('P2-7 bloque manual en pila conserva asa y se redimensiona', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await freshPage(page);
+  await seedLongOverlapWeek(page);
+  await expect(page.locator('.block-stack .block--manual .block-resize-handle')).toHaveCount(3);
+  const handle = page.locator('.block-stack [data-block-id="overlap-1"] .block-resize-handle');
+  await expect(handle).toBeVisible();
+  const hourPx = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.querySelector('#calendar')).getPropertyValue('--hour-height')),
+  );
+  const box = await handle.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + hourPx * 0.5, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  const state = await page.evaluate(() => {
+    const active = localStorage.getItem('plan-estudio-active-profile-v1');
+    return JSON.parse(localStorage.getItem(`plan-estudio-data-v1:${active}`));
+  });
+  const block = state.blocks.find((item) => item.id === 'overlap-1');
+  expect(block.end, 'redimensionado en pila suma 30 min').toBe('10:30');
+  await expect(
+    page.locator('.block-stack [data-block-id="overlap-1"] .block-resize-handle'),
+  ).toBeVisible();
 });
 
 test('P2-7 contenido largo y solapes: columnas legibles, sin recortes y axe 0', async ({ page }) => {

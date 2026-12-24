@@ -599,50 +599,6 @@ export function getWeekStats(state) {
   };
 }
 
-export function layoutBlocks(blocks) {
-  const sorted = [...blocks].sort(
-    (a, b) =>
-      toMinutes(a.start) - toMinutes(b.start) ||
-      toMinutes(b.end) - toMinutes(a.end),
-  );
-  const result = [];
-  let cluster = [];
-  let clusterEnd = -1;
-
-  const flush = () => {
-    if (!cluster.length) return;
-    const columnEnds = [];
-    const laidOut = cluster.map((block) => {
-      const start = toMinutes(block.start);
-      const end = toMinutes(block.end);
-      let column = columnEnds.findIndex((columnEnd) => columnEnd <= start);
-      if (column === -1) {
-        column = columnEnds.length;
-        columnEnds.push(end);
-      } else {
-        columnEnds[column] = end;
-      }
-      return { ...block, column };
-    });
-    const columns = columnEnds.length;
-    for (const item of laidOut) {
-      result.push({ ...item, columns });
-    }
-    cluster = [];
-    clusterEnd = -1;
-  };
-
-  for (const block of sorted) {
-    const start = toMinutes(block.start);
-    const end = toMinutes(block.end);
-    if (cluster.length && start >= clusterEnd) flush();
-    cluster.push(block);
-    clusterEnd = Math.max(clusterEnd, end);
-  }
-  flush();
-  return result;
-}
-
 // Adjacent or chained overlapping blocks share a day stack instead of narrow
 // side-by-side columns; keep grouping in one pure helper.
 export function groupOverlapClusters(blocks) {
