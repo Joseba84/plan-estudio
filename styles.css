@@ -302,14 +302,14 @@ svg.svg-sprite {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 326px;
-  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: var(--space-4);
   align-items: start;
 }
 
 .planner-card {
   min-width: 0;
-  padding: var(--space-6) var(--space-6) var(--space-4);
+  padding: var(--space-4) var(--space-4) var(--space-4);
   background: var(--surface);
   border: 1px solid rgba(212, 202, 184, 0.72);
   border-radius: var(--radius-lg);
@@ -537,7 +537,7 @@ svg.svg-sprite {
 
 .calendar {
   min-width: 51.25rem;
-  --gutter: 3.5rem;
+  --gutter: 3rem;
 }
 
 .calendar.calendar--months {
@@ -720,8 +720,8 @@ svg.svg-sprite {
   --block-border: var(--type-estudio-border);
   position: absolute;
   top: calc(var(--top) * 1px);
-  left: 4px;
-  right: 4px;
+  left: 2px;
+  right: 2px;
   width: auto;
   min-height: calc(var(--height) * 1px);
   z-index: 2;
@@ -730,7 +730,7 @@ svg.svg-sprite {
   align-items: stretch;
   gap: 1px;
   margin: 0;
-  padding: var(--space-1);
+  padding: var(--space-1) 2px;
   overflow: visible;
   text-align: left;
   color: var(--ink);
@@ -826,8 +826,8 @@ svg.svg-sprite {
 .block-stack {
   position: absolute;
   top: calc(var(--top) * 1px);
-  left: 4px;
-  right: 4px;
+  left: 2px;
+  right: 2px;
   z-index: 2;
   display: flex;
   flex-direction: column;
@@ -868,7 +868,7 @@ svg.svg-sprite {
   font-size: var(--text-2xs);
   font-weight: 650;
   line-height: 1.25;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   overflow-wrap: break-word;
 }
 
@@ -4325,8 +4325,8 @@ body.has-empty-plan #addBtn:hover {
     flex: 1 1 calc(50% - var(--space-1));
     min-width: 0;
     min-height: 44px;
-    padding-left: var(--space-2);
-    padding-right: var(--space-2);
+    padding: var(--space-1) 0;
+    font-size: var(--text-2xs);
   }
 
   .subjects-modal,
@@ -5161,8 +5161,8 @@ body.has-empty-plan #addBtn:hover {
   }
 
   .modal-actions {
-    gap: var(--space-2);
-    padding-top: var(--space-2);
+    gap: var(--space-1);
+    padding-top: var(--space-1);
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -5174,6 +5174,23 @@ body.has-empty-plan #addBtn:hover {
     padding: var(--space-2) var(--space-3);
     font-size: var(--text-xs);
     overflow-wrap: break-word;
+  }
+
+  .form-error {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-2xs);
+  }
+
+  .filters-summary {
+    gap: var(--space-1);
+  }
+
+  .filters-summary::after {
+    margin-right: 0;
+  }
+
+  .filter-count {
+    padding: 2px var(--space-1);
   }
 
   .subject-row {
