@@ -1375,12 +1375,13 @@ test('P2-7 pilas: dos clústeres en el mismo día se colocan a su hora al 100 % 
 
 test('P2-7 bloque manual en pila conserva asa y se redimensiona', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await freshPage(page);
   await seedLongOverlapWeek(page);
   await expect(page.locator('.block-stack .block--manual .block-resize-handle')).toHaveCount(3);
   const handle = page.locator('.block-stack [data-block-id="overlap-1"] .block-resize-handle');
   await expect(handle).toBeVisible();
+  await handle.scrollIntoViewIfNeeded();
   const hourPx = await page.evaluate(() =>
     parseFloat(getComputedStyle(document.querySelector('#calendar')).getPropertyValue('--hour-height')),
   );
