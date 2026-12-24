@@ -5277,11 +5277,8 @@ body.has-empty-plan #addBtn:hover {
   }
 }
 
-/* Desktop day columns are narrow: no type icon, so titles get the full line. */
-@container (max-width: 140px) {
-  .day-col .block-icon {
-    display: none;
-  }
+.day-col .block-icon {
+  display: none;
 }
 
 /* Phones in landscape: compact planner + sidebar side by side so the day strip

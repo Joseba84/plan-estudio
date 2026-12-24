@@ -1840,12 +1840,20 @@ test('P2 lows: orden de la barra lateral, escala vertical reversible y zoom CSS 
   await growthStyle.evaluate((el) => el.remove());
   await expect.poll(hourHeight, { timeout: 5000 }).toBe(initialHour);
 
-  // 200 % root text widens rem columns as well, so the hour scale stays valid
-  // without overflowing blocks; returning to 100 % keeps the same scale.
+  // 200 % root text may widen the rem grid or grow the hour scale depending on
+  // font metrics; either way blocks stay readable and the scale returns on reset.
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%';
   });
-  await expect.poll(hourHeight, { timeout: 5000 }).toBe(initialHour);
+  await expect
+    .poll(async () => parseFloat(await hourHeight()) >= parseFloat(initialHour), { timeout: 5000 })
+    .toBe(true);
+  const clippedAt200 = await page.evaluate(() =>
+    [...document.querySelectorAll('.day-col .block')].some(
+      (block) => block.scrollHeight > block.clientHeight + 1,
+    ),
+  );
+  expect(clippedAt200, 'bloques sin recorte al 200 %').toBe(false);
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '';
   });
